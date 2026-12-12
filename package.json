@@ -1,0 +1,16 @@
+{
+  "name": "self-hosted-live-platform",
+  "version": "1.0.0",
+  "description": "Self-hosted RTMP Ingest + HLS Live Streaming Platform",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "tunnel": "node tunnel.js",
+    "online": "node tunnel.js --with-server"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ffmpeg-static": "^5.2.0",
+    "node-media-server": "2.6.3"
+  }
+}

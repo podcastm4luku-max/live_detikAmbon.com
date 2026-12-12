@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Studio - Monitor &amp; Kelola Stream Key</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      margin: 0;
+      padding: 24px 18px 40px;
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .dot-brand {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 12px #ef4444;
+      display: inline-block;
+    }
+    .subtitle {
+      color: #94a3b8;
+      font-size: 14px;
+      margin: 2px 0 0;
+    }
+    .header-stats {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stat-chip {
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stat-chip strong { color: #f8fafc; }
+    .card {
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .muted {
+      color: #94a3b8;
+      font-size: 14px;
+      margin: 4px 0 14px;
+    }
+
+    /* Mode Switcher */
+    .mode-tabs {
+      display: inline-flex;
+      background: #0b1120;
+      border: 1px solid #26344f;
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+    }
+    .mode-tab {
+      background: transparent;
+      color: #94a3b8;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-tab:hover { background: #1e293b; color: #f8fafc; }
+    .mode-tab.active {
+      background: #2563eb;
+      color: #fff;
+    }
+
+    /* Main Monitor Preview Layout */
+    .preview-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .preview-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+    .monitor-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #050810;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #26344f;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+    .monitor-frame.is-live {
+      border-color: rgba(239, 68, 68, 0.65);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25), 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+    .monitor-frame video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+      object-fit: contain;
+    }
+    .monitor-hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+      background: rgba(11, 17, 32, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #e2e8f0;
+    }
+    .hud-pill.live {
+      background: rgba(220, 38, 38, 0.9);
+      border-color: rgba(248, 113, 113, 0.6);
+      color: #fff;
+    }
+    .hud-pill .pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #fff;
+      animation: pulse 1.2s infinite;
+    }
+    .monitor-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, rgba(19, 28, 49, 0.92), rgba(5, 8, 16, 0.96));
+      z-index: 2;
+      transition: opacity 0.25s ease;
+    }
+    .monitor-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .signal-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: rgba(37, 99, 235, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 20px;
+    }
+    .monitor-overlay h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: #f8fafc;
+    }
+    .monitor-overlay p {
+      margin: 0;
+      color: #94a3b8;
+      font-size: 13px;
+      max-width: 380px;
+    }
+    .monitor-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .monitor-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 240px;
+    }
+    select {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b1120;
+      color: #f8fafc;
+      font-size: 13px;
+      outline: none;
+    }
+    select:focus { border-color: #3b82f6; }
+
+    /* Right Inspector Panel */
+    .inspector {
+      background: #0b1120;
+      border: 1px solid #26344f;
+      border-radius: 10px;
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .inspector-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .inspector-title h3 {
+      margin: 0;
+      font-size: 15px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .info-field label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    .copy-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .copy-box code {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 6px 8px;
+    }
+    .inspector-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid #1e293b;
+    }
+
+    /* Multiview Grid */
+    .multiview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .mv-card {
+      background: #0b1120;
+      border: 1px solid #26344f;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .mv-card.is-live {
+      border-color: rgba(239, 68, 68, 0.55);
+    }
+    .mv-video-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #050810;
+    }
+    .mv-video-wrap video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+    }
+    .mv-offline {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(5, 8, 16, 0.88);
+      color: #64748b;
+      font-size: 13px;
+      gap: 4px;
+    }
+    .mv-offline.hidden { display: none; }
+    .mv-footer {
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .mv-meta {
+      min-width: 0;
+    }
+    .mv-meta .mv-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mv-meta .mv-key {
+      font-size: 11px;
+      color: #94a3b8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    /* Form & Buttons */
+    .form-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    input[type="text"] {
+      flex: 1 1 240px;
+      padding: 11px 14px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b1120;
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: #3b82f6; }
+    button, .btn-link {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease;
+    }
+    button:hover, .btn-link:hover { background: #1d4ed8; }
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 6px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+    }
+    .btn-sm:hover { background: #334155; }
+    .btn-monitor {
+      background: rgba(37, 99, 235, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      color: #93c5fd;
+    }
+    .btn-monitor:hover, .btn-monitor.active {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #fff;
+    }
+    .btn-danger {
+      background: transparent;
+      border: 1px solid #7f1d1d;
+      color: #fca5a5;
+    }
+    .btn-danger:hover { background: #7f1d1d; color: #fff; }
+    .share-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .btn-share {
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      color: #fff;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .btn-wa { background: #16a34a; }
+    .btn-wa:hover { background: #15803d; }
+    .btn-fb { background: #1877f2; }
+    .btn-fb:hover { background: #166fe5; }
+    .btn-yt { background: #dc2626; }
+    .btn-yt:hover { background: #b91c1c; }
+    .error-msg {
+      color: #fca5a5;
+      font-size: 13px;
+      margin-top: 10px;
+      min-height: 18px;
+    }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 10px;
+      border-bottom: 1px solid #26344f;
+      vertical-align: middle;
+    }
+    th {
+      color: #94a3b8;
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr.row-selected td {
+      background: rgba(37, 99, 235, 0.08);
+    }
+    code {
+      background: #0b1120;
+      padding: 4px 8px;
+      border-radius: 6px;
+      color: #38bdf8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .cell-copy {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .status-live {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+    .status-live .pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      animation: pulse 1.2s infinite;
+    }
+    .status-off {
+      background: rgba(148, 163, 184, 0.12);
+      color: #94a3b8;
+      border: 1px solid #334155;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    a.watch-link {
+      color: #60a5fa;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    a.watch-link:hover { text-decoration: underline; }
+
+    /* Quick Guide */
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .guide-item {
+      background: #0b1120;
+      border: 1px solid #26344f;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .guide-title {
+      display: block;
+      color: #f8fafc;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .hidden-section { display: none !important; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      border: 1px solid #3b82f6;
+      color: #f8fafc;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 99;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1><span class="dot-brand"></span> Live Studio</h1>
+        <p class="subtitle">Server RTMP Ingest &amp; HLS Streaming — Pantau preview siaran langsung &amp; kelola Stream Key</p>
+      </div>
+      <div class="header-stats">
+        <span class="stat-chip">Channel Aktif: <strong id="liveCount">0</strong> / <span id="totalCount">0</span></span>
+      </div>
+    </header>
+
+    <!-- MONITOR PREVIEW SIARAN -->
+    <section class="card" id="previewSection">
+      <div class="card-header">
+        <div>
+          <h2>Monitor Preview Siaran</h2>
+        </div>
+        <div class="mode-tabs">
+          <button type="button" id="tabSingle" class="mode-tab active" onclick="setViewMode('single')">Monitor Utama</button>
+          <button type="button" id="tabMulti" class="mode-tab" onclick="setViewMode('multi')">Multiview (Semua)</button>
+        </div>
+      </div>
+
+      <!-- MODE 1: MONITOR UTAMA -->
+      <div id="singleView" class="preview-layout">
+        <div>
+          <div id="mainMonitorFrame" class="monitor-frame">
+            <div class="monitor-hud">
+              <span id="hudStatus" class="hud-pill">OFFLINE</span>
+              <span id="hudTimer" class="hud-pill">00:00:00</span>
+            </div>
+            <video id="previewVideo" controls autoplay muted playsinline></video>
+            <div id="previewOverlay" class="monitor-overlay">
+              <div class="signal-icon">&#128225;</div>
+              <h3 id="overlayTitle">Menunggu Sinyal Siaran</h3>
+              <p id="overlayDesc">Mulai streaming dari OBS Studio, vMix, atau Playout menggunakan Stream Key di samping. Preview akan muncul otomatis.</p>
+            </div>
+          </div>
+
+          <div class="monitor-toolbar">
+            <div class="monitor-select-wrap">
+              <label for="channelSelect" style="font-size:13px; color:#94a3b8; white-space:nowrap;">Pantau Channel:</label>
+              <select id="channelSelect" onchange="selectPreviewChannel(this.value)"></select>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn-sm" onclick="reloadMainPreview()">Muat Ulang Preview</button>
+              <a id="openWatchBtn" class="btn-link btn-sm" href="/watch.html" target="_blank" rel="noopener">Halaman Penonton &nearr;</a>
+            </div>
+          </div>
+        </div>
+
+        <aside class="inspector">
+          <div class="inspector-title">
+            <h3 id="inspTitle">-</h3>
+            <span id="inspBadge" class="status-pill status-off">Offline</span>
+          </div>
+
+          <div class="info-field">
+            <label>RTMP Server URL (untuk OBS / vMix)</label>
+            <div class="copy-box">
+              <code id="inspRtmp">-</code>
+              <button type="button" class="btn-sm" onclick="copyFromEl('inspRtmp', 'RTMP URL')">Salin</button>
+            </div>
+          </div>
+
+          <div class="info-field">
+            <label>Stream Key</label>
+            <div class="copy-box">
+              <code id="inspKey">-</code>
+              <button type="button" class="btn-sm" onclick="copyFromEl('inspKey', 'Stream Key')">Salin</button>
+            </div>
+          </div>
+
+          <div class="info-field">
+            <label>URL HLS (.m3u8)</label>
+            <div class="copy-box">
+              <code id="inspHls">-</code>
+              <button type="button" class="btn-sm" onclick="copyFromEl('inspHls', 'HLS URL')">Salin</button>
+            </div>
+          </div>
+
+          <div class="info-field">
+            <label>Link Tonton Penonton</label>
+            <div class="copy-box">
+              <code id="inspWatch">-</code>
+              <button type="button" class="btn-sm" onclick="copyFromEl('inspWatch', 'Link Penonton')">Salin</button>
+            </div>
+          </div>
+
+          <div class="inspector-actions">
+            <a id="inspWatchBtn" class="btn-link" style="flex:1;" href="/watch.html" target="_blank" rel="noopener">Buka Halaman Penonton</a>
+          </div>
+
+          <div class="info-field">
+            <label>Bagikan Siaran</label>
+            <div class="share-row">
+              <a id="shareWaBtn" class="btn-share btn-wa" href="#" target="_blank" rel="noopener">WhatsApp</a>
+              <a id="shareFbBtn" class="btn-share btn-fb" href="#" target="_blank" rel="noopener">Facebook</a>
+              <button type="button" class="btn-share btn-yt" onclick="shareToYouTube()">YouTube</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- MODE 2: MULTIVIEW -->
+      <div id="multiView" class="multiview-grid hidden-section"></div>
+    </section>
+
+    <!-- BUAT STREAM KEY BARU -->
+    <section class="card">
+      <h2>Buat Stream Key Siaran Baru</h2>
+      <p class="muted">Masukkan judul siaran. Stream Key dapat dibuat otomatis atau kustom, lalu tempelkan ke OBS Studio, vMix, atau Playout.</p>
+      <form class="form-row" onsubmit="createKey(event)">
+        <input id="streamTitle" type="text" placeholder="Judul Siaran (contoh: Live Berita Sore)" required />
+        <input id="customKey" type="text" placeholder="Custom Key (opsional, mis: channel-01)" />
+        <button type="submit">Buat Stream Key</button>
+      </form>
+      <div id="errorMsg" class="error-msg"></div>
+    </section>
+
+    <!-- DAFTAR CHANNEL & STREAM KEY -->
+    <section class="card">
+      <div class="card-header">
+        <h2>Daftar Channel &amp; Stream Key</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Judul</th>
+              <th>RTMP Server URL</th>
+              <th>Stream Key</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="streamTable">
+            <tr><td colspan="5" style="color:#94a3b8;">Memuat daftar channel...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- PANDUAN CEPAT -->
+    <section class="card">
+      <h2>Panduan Cepat OBS Studio / vMix / Playout</h2>
+      <div class="guide-grid">
+        <div class="guide-item">
+          <span class="guide-title">1. Pengaturan Stream</span>
+          Buka OBS &rarr; Settings &rarr; Stream &rarr; pilih Service: <code>Custom...</code>
+        </div>
+        <div class="guide-item">
+          <span class="guide-title">2. Masukkan Server &amp; Key</span>
+          Salin <code>RTMP Server URL</code> dan <code>Stream Key</code> dari panel di atas.
+        </div>
+        <div class="guide-item">
+          <span class="guide-title">3. Mulai Siaran &amp; Pantau</span>
+          Klik <strong>Start Streaming</strong>, lalu pantau langsung hasilnya di <strong>Monitor Preview Siaran</strong> atau buka <strong>Halaman Penonton</strong>.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast">Disalin ke clipboard</div>
+
+  <script>
+    let streamsData = [];
+    let selectedKey = null;
+    let viewMode = 'single'; // 'single' | 'multi'
+
+    // Single main preview HLS state
+    let mainHls = null;
+    let mainAttachedKey = null;
+    let mainRetryTimer = null;
+
+    // Multiview HLS instances: key -> { hls, videoEl, retryTimer }
+    const multiPlayers = new Map();
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    async function copyText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`${label} disalin`);
+      } catch {
+        const tmp = document.createElement('textarea');
+        tmp.value = text;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+        showToast(`${label} disalin`);
+      }
+    }
+
+    function copyFromEl(elId, label) {
+      const text = document.getElementById(elId).textContent;
+      if (text && text !== '-') copyText(text, label);
+    }
+
+    async function shareToYouTube() {
+      const stream = streamsData.find(s => s.streamKey === selectedKey);
+      if (!stream) return;
+      const watchFull = `${location.origin}${stream.watchUrl}`;
+      const text = `LIVE: ${stream.title} — Tonton siaran langsung di sini: ${watchFull}`;
+      await copyText(text, 'Link & teks YouTube');
+      window.open('https://studio.youtube.com/', '_blank', 'noopener');
+    }
+
+    function formatDuration(startedAt) {
+      if (!startedAt) return '00:00:00';
+      const diff = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+      const h = String(Math.floor(diff / 3600)).padStart(2, '0');
+      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+      const s = String(diff % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('tabSingle').classList.toggle('active', mode === 'single');
+      document.getElementById('tabMulti').classList.toggle('active', mode === 'multi');
+      document.getElementById('singleView').classList.toggle('hidden-section', mode !== 'single');
+      document.getElementById('multiView').classList.toggle('hidden-section', mode !== 'multi');
+
+      if (mode === 'single') {
+        destroyAllMultiPlayers();
+        syncMainPreview(true);
+      } else {
+        destroyMainPreview();
+        renderMultiview();
+      }
+    }
+
+    // --- MAIN PREVIEW PLAYER ---
+    function destroyMainPreview() {
+      clearTimeout(mainRetryTimer);
+      if (mainHls) {
+        mainHls.destroy();
+        mainHls = null;
+      }
+      const video = document.getElementById('previewVideo');
+      video.removeAttribute('src');
+      video.load();
+      mainAttachedKey = null;
+    }
+
+    function attachMainHls(stream) {
+      const video = document.getElementById('previewVideo');
+      const overlay = document.getElementById('previewOverlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlayDesc = document.getElementById('overlayDesc');
+
+      destroyMainPreview();
+      mainAttachedKey = stream.streamKey;
+
+      const hlsUrl = stream.hlsUrl || `/hls/live/${encodeURIComponent(stream.streamKey)}/index.m3u8`;
+
+      if (Hls.isSupported()) {
+        mainHls = new Hls({
+          lowLatencyMode: true,
+          liveSyncDurationCount: 2,
+          manifestLoadingMaxRetry: 4,
+          manifestLoadingRetryDelay: 1200
+        });
+        mainHls.loadSource(hlsUrl);
+        mainHls.attachMedia(video);
+
+        mainHls.on(Hls.Events.MANIFEST_PARSED, () => {
+          overlay.classList.add('hidden');
+          video.play().catch(() => {});
+        });
+
+        mainHls.on(Hls.Events.ERROR, (event, data) => {
+          if (data.fatal) {
+            destroyMainPreview();
+            overlayTitle.textContent = 'Menyiapkan Preview Siaran...';
+            overlayDesc.textContent = 'Menunggu segmen video HLS pertama dari server.';
+            overlay.classList.remove('hidden');
+            mainRetryTimer = setTimeout(() => {
+              syncMainPreview(true);
+            }, 2000);
+          }
+        });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = hlsUrl;
+        video.addEventListener('loadedmetadata', () => {
+          overlay.classList.add('hidden');
+          video.play().catch(() => {});
+        }, { once: true });
+      }
+    }
+
+    function reloadMainPreview() {
+      syncMainPreview(true);
+      showToast('Preview dimuat ulang');
+    }
+
+    function syncMainPreview(forceReload = false) {
+      if (viewMode !== 'single') return;
+
+      const current = streamsData.find(s => s.streamKey === selectedKey);
+      const frame = document.getElementById('mainMonitorFrame');
+      const hudStatus = document.getElementById('hudStatus');
+      const hudTimer = document.getElementById('hudTimer');
+      const overlay = document.getElementById('previewOverlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlayDesc = document.getElementById('overlayDesc');
+
+      if (!current) {
+        destroyMainPreview();
+        frame.classList.remove('is-live');
+        hudStatus.className = 'hud-pill';
+        hudStatus.textContent = 'OFFLINE';
+        hudTimer.textContent = '00:00:00';
+        overlayTitle.textContent = 'Belum Ada Channel';
+        overlayDesc.textContent = 'Buat Stream Key baru di bawah untuk mulai siaran.';
+        overlay.classList.remove('hidden');
+        updateInspector(null);
+        return;
+      }
+
+      updateInspector(current);
+
+      if (current.active) {
+        frame.classList.add('is-live');
+        hudStatus.className = 'hud-pill live';
+        hudStatus.innerHTML = '<span class="pulse"></span> LIVE';
+        hudTimer.textContent = formatDuration(current.startedAt);
+
+        if (forceReload || mainAttachedKey !== current.streamKey) {
+          overlayTitle.textContent = 'Menghubungkan ke Siaran...';
+          overlayDesc.textContent = `Memuat aliran HLS untuk "${current.title}"...`;
+          overlay.classList.remove('hidden');
+          attachMainHls(current);
+        }
+      } else {
+        destroyMainPreview();
+        frame.classList.remove('is-live');
+        hudStatus.className = 'hud-pill';
+        hudStatus.textContent = 'OFFLINE';
+        hudTimer.textContent = '00:00:00';
+        overlayTitle.textContent = `Offline — ${current.title}`;
+        overlayDesc.textContent = `Kirim siaran ke ${current.rtmpUrl} dengan Stream Key "${current.streamKey}" untuk melihat preview di sini.`;
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function updateInspector(stream) {
+      const watchFull = stream ? `${location.origin}${stream.watchUrl}` : '-';
+      document.getElementById('inspTitle').textContent = stream ? stream.title : '-';
+      document.getElementById('inspRtmp').textContent = stream ? stream.rtmpUrl : '-';
+      document.getElementById('inspKey').textContent = stream ? stream.streamKey : '-';
+      document.getElementById('inspHls').textContent = stream ? stream.hlsUrl : '-';
+      document.getElementById('inspWatch').textContent = watchFull;
+
+      const watchHref = stream ? stream.watchUrl : '/watch.html';
+      document.getElementById('inspWatchBtn').href = watchHref;
+      document.getElementById('openWatchBtn').href = watchHref;
+
+      const shareTitle = stream ? stream.title : 'Siaran Langsung';
+      const shareText = `Saksikan Siaran Langsung: ${shareTitle}\nTonton di sini: ${watchFull}`;
+      document.getElementById('shareWaBtn').href = stream
+        ? `https://wa.me/?text=${encodeURIComponent(shareText)}`
+        : '#';
+      document.getElementById('shareFbBtn').href = stream
+        ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(watchFull)}&quote=${encodeURIComponent(`Saksikan Siaran Langsung: ${shareTitle}`)}`
+        : '#';
+
+      const badge = document.getElementById('inspBadge');
+      if (stream && stream.active) {
+        badge.className = 'status-pill status-live';
+        badge.innerHTML = '<span class="pulse"></span>LIVE';
+      } else {
+        badge.className = 'status-pill status-off';
+        badge.textContent = 'Offline';
+      }
+    }
+
+    function selectPreviewChannel(key, shouldScroll = false) {
+      selectedKey = key;
+      const selectEl = document.getElementById('channelSelect');
+      if (selectEl.value !== key) selectEl.value = key;
+
+      if (viewMode !== 'single') {
+        setViewMode('single');
+      } else {
+        syncMainPreview(true);
+      }
+      renderTable();
+
+      if (shouldScroll) {
+        document.getElementById('previewSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    // --- MULTIVIEW PLAYERS ---
+    function destroyMultiPlayer(key) {
+      const entry = multiPlayers.get(key);
+      if (!entry) return;
+      clearTimeout(entry.retryTimer);
+      if (entry.hls) entry.hls.destroy();
+      multiPlayers.delete(key);
+    }
+
+    function destroyAllMultiPlayers() {
+      for (const key of Array.from(multiPlayers.keys())) {
+        destroyMultiPlayer(key);
+      }
+    }
+
+    function attachMultiHls(stream, videoEl, offlineEl) {
+      destroyMultiPlayer(stream.streamKey);
+      const hlsUrl = stream.hlsUrl || `/hls/live/${encodeURIComponent(stream.streamKey)}/index.m3u8`;
+
+      if (Hls.isSupported()) {
+        const hls = new Hls({
+          lowLatencyMode: true,
+          liveSyncDurationCount: 2,
+          manifestLoadingMaxRetry: 3,
+          manifestLoadingRetryDelay: 1500
+        });
+        const entry = { hls, videoEl, retryTimer: null };
+        multiPlayers.set(stream.streamKey, entry);
+
+        hls.loadSource(hlsUrl);
+        hls.attachMedia(videoEl);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          offlineEl.classList.add('hidden');
+          videoEl.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (event, data) => {
+          if (data.fatal) {
+            destroyMultiPlayer(stream.streamKey);
+            offlineEl.classList.remove('hidden');
+            const timer = setTimeout(() => {
+              const latest = streamsData.find(s => s.streamKey === stream.streamKey);
+              if (viewMode === 'multi' && latest && latest.active) {
+                attachMultiHls(latest, videoEl, offlineEl);
+              }
+            }, 3000);
+            multiPlayers.set(stream.streamKey, { hls: null, videoEl, retryTimer: timer });
+          }
+        });
+      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        videoEl.src = hlsUrl;
+        videoEl.addEventListener('loadedmetadata', () => {
+          offlineEl.classList.add('hidden');
+          videoEl.play().catch(() => {});
+        }, { once: true });
+      }
+    }
+
+    function renderMultiview() {
+      if (viewMode !== 'multi') return;
+      const container = document.getElementById('multiView');
+
+      // Remove stale players
+      const activeKeys = new Set(streamsData.map(s => s.streamKey));
+      for (const key of Array.from(multiPlayers.keys())) {
+        if (!activeKeys.has(key)) destroyMultiPlayer(key);
+      }
+
+      if (!streamsData.length) {
+        container.innerHTML = '<p class="muted">Belum ada channel untuk dipantau.</p>';
+        return;
+      }
+
+      // Rebuild cards only if channel list changed
+      const existingIds = Array.from(container.querySelectorAll('.mv-card')).map(el => el.dataset.key);
+      const currentIds = streamsData.map(s => s.streamKey);
+      const structureChanged =
+        existingIds.length !== currentIds.length ||
+        existingIds.some((id, idx) => id !== currentIds[idx]);
+
+      if (structureChanged) {
+        destroyAllMultiPlayers();
+        container.innerHTML = streamsData.map(item => `
+          <div class="mv-card ${item.active ? 'is-live' : ''}" data-key="${escapeHtml(item.streamKey)}">
+            <div class="mv-video-wrap">
+              <div class="monitor-hud">
+                <span class="hud-pill ${item.active ? 'live' : ''}" data-role="hud">${item.active ? '<span class="pulse"></span> LIVE' : 'OFFLINE'}</span>
+              </div>
+              <video muted autoplay playsinline controls></video>
+              <div class="mv-offline" data-role="offline">
+                <span>${item.active ? 'Memuat preview...' : 'Channel Offline'}</span>
+              </div>
+            </div>
+            <div class="mv-footer">
+              <div class="mv-meta">
+                <div class="mv-title">${escapeHtml(item.title)}</div>
+                <div class="mv-key">${escapeHtml(item.streamKey)}</div>
+              </div>
+              <button type="button" class="btn-sm btn-monitor" data-focus="${escapeHtml(item.streamKey)}" onclick="selectPreviewChannel(this.dataset.focus)">Fokus</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Sync each card's live state & HLS connection
+      for (const item of streamsData) {
+        const card = container.querySelector(`.mv-card[data-key="${CSS.escape(item.streamKey)}"]`);
+        if (!card) continue;
+        const hud = card.querySelector('[data-role="hud"]');
+        const offlineEl = card.querySelector('[data-role="offline"]');
+        const videoEl = card.querySelector('video');
+
+        card.classList.toggle('is-live', item.active);
+        if (item.active) {
+          hud.className = 'hud-pill live';
+          hud.innerHTML = '<span class="pulse"></span> LIVE';
+          if (!multiPlayers.has(item.streamKey)) {
+            offlineEl.querySelector('span').textContent = 'Memuat preview...';
+            attachMultiHls(item, videoEl, offlineEl);
+          }
+        } else {
+          hud.className = 'hud-pill';
+          hud.textContent = 'OFFLINE';
+          if (multiPlayers.has(item.streamKey)) {
+            destroyMultiPlayer(item.streamKey);
+            videoEl.removeAttribute('src');
+            videoEl.load();
+          }
+          offlineEl.querySelector('span').textContent = 'Channel Offline';
+          offlineEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    // --- TABLE & DROPDOWN ---
+    function renderChannelDropdown() {
+      const selectEl = document.getElementById('channelSelect');
+      selectEl.innerHTML = streamsData.map(item => `
+        <option value="${escapeHtml(item.streamKey)}" ${item.streamKey === selectedKey ? 'selected' : ''}>
+          ${item.active ? '[LIVE] ' : '[Offline] '}${escapeHtml(item.title)} (${escapeHtml(item.streamKey)})
+        </option>
+      `).join('');
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('streamTable');
+      if (!streamsData.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#94a3b8;">Belum ada channel. Buat Stream Key baru di atas.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = streamsData.map(item => {
+        const safeTitle = escapeHtml(item.title);
+        const safeRtmp = escapeHtml(item.rtmpUrl);
+        const safeKey = escapeHtml(item.streamKey);
+        const safeWatch = escapeHtml(item.watchUrl);
+        const isSelected = item.streamKey === selectedKey;
+        const statusHtml = item.active
+          ? '<span class="status-pill status-live"><span class="pulse"></span>LIVE</span>'
+          : '<span class="status-pill status-off">Offline</span>';
+
+        return `
+          <tr class="${isSelected ? 'row-selected' : ''}">
+            <td><strong>${safeTitle}</strong></td>
+            <td>
+              <div class="cell-copy">
+                <code>${safeRtmp}</code>
+                <button class="btn-sm" type="button" data-copy="${safeRtmp}" data-label="RTMP URL" onclick="copyText(this.dataset.copy, this.dataset.label)">Salin</button>
+              </div>
+            </td>
+            <td>
+              <div class="cell-copy">
+                <code>${safeKey}</code>
+                <button class="btn-sm" type="button" data-copy="${safeKey}" data-label="Stream Key" onclick="copyText(this.dataset.copy, this.dataset.label)">Salin</button>
+              </div>
+            </td>
+            <td>${statusHtml}</td>
+            <td>
+              <div class="actions">
+                <button class="btn-sm btn-monitor ${isSelected ? 'active' : ''}" type="button" data-key="${safeKey}" onclick="selectPreviewChannel(this.dataset.key, true)">${isSelected ? 'Dipantau' : 'Pantau'}</button>
+                <a class="watch-link" href="${safeWatch}" target="_blank" rel="noopener">Buka Player</a>
+                <button class="btn-sm btn-danger" type="button" data-key="${safeKey}" onclick="deleteKey(this.dataset.key)">Hapus</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadStreams() {
+      try {
+        const res = await fetch('/api/streams');
+        streamsData = await res.json();
+
+        const liveCount = streamsData.filter(s => s.active).length;
+        document.getElementById('liveCount').textContent = liveCount;
+        document.getElementById('totalCount').textContent = streamsData.length;
+
+        // Auto-pilih channel awal atau otomatis beralih ke channel yang baru LIVE saat monitor sedang Offline
+        const currentSelected = streamsData.find(s => s.streamKey === selectedKey);
+        const firstLive = streamsData.find(s => s.active);
+        if (!currentSelected) {
+          selectedKey = firstLive ? firstLive.streamKey : (streamsData[0] ? streamsData[0].streamKey : null);
+        } else if (!currentSelected.active && firstLive) {
+          selectedKey = firstLive.streamKey;
+        }
+
+        renderChannelDropdown();
+        renderTable();
+        if (viewMode === 'single') {
+          syncMainPreview(false);
+        } else {
+          renderMultiview();
+        }
+      } catch (err) {
+        console.error('Gagal memuat stream:', err);
+      }
+    }
+
+    async function createKey(event) {
+      event.preventDefault();
+      const errorEl = document.getElementById('errorMsg');
+      errorEl.textContent = '';
+
+      const titleInput = document.getElementById('streamTitle');
+      const customKeyInput = document.getElementById('customKey');
+
+      const res = await fetch('/api/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: titleInput.value,
+          customKey: customKeyInput.value
+        })
+      });
+
+      const payload = await res.json();
+      if (!res.ok) {
+        errorEl.textContent = payload.error || 'Gagal membuat Stream Key.';
+        return;
+      }
+
+      titleInput.value = '';
+      customKeyInput.value = '';
+      selectedKey = payload.streamKey;
+      showToast(`Stream Key ${payload.streamKey} berhasil dibuat`);
+      await loadStreams();
+    }
+
+    async function deleteKey(key) {
+      if (!confirm(`Hapus Stream Key "${key}"?`)) return;
+      const res = await fetch(`/api/keys/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      if (res.ok) {
+        destroyMultiPlayer(key);
+        if (selectedKey === key) selectedKey = null;
+        showToast(`Stream Key ${key} dihapus`);
+        await loadStreams();
+      }
+    }
+
+    // Update live elapsed timer every second
+    setInterval(() => {
+      if (viewMode !== 'single') return;
+      const current = streamsData.find(s => s.streamKey === selectedKey);
+      document.getElementById('hudTimer').textContent = current && current.active
+        ? formatDuration(current.startedAt)
+        : '00:00:00';
+    }, 1000);
+
+    loadStreams();
+    setInterval(loadStreams, 3500);
+  </script>
+</body>
+</html>
