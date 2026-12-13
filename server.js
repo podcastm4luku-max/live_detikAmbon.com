@@ -24,7 +24,8 @@ const remoteBridgeState = {
   lastHeartbeatAt: 0,
   mediaBaseUrl: '',
   activeStreams: new Map(), // lowerKey -> { key, app, publishKey, title, startedAt }
-  recordings: []
+  recordings: [],
+  restreamStatuses: {} // destId -> { status, lastError, sourceKey }
 };
 
 function isRemoteBridgeFresh() {
@@ -869,6 +870,8 @@ app.post('/api/bridge/sync', (req, res) => {
   const incomingMediaBase = String(req.body.mediaBaseUrl || '').trim().replace(/\/+$/, '');
   const incomingStreams = Array.isArray(req.body.activeStreams) ? req.body.activeStreams : [];
   const incomingRecordings = Array.isArray(req.body.recordings) ? req.body.recordings : [];
+  const incomingRestreamStatuses =
+    req.body.restreamStatuses && typeof req.body.restreamStatuses === 'object' ? req.body.restreamStatuses : {};
 
   remoteBridgeState.lastHeartbeatAt = Date.now();
   if (/^https?:\/\//i.test(incomingMediaBase)) {
@@ -902,6 +905,7 @@ app.post('/api/bridge/sync', (req, res) => {
   }
   remoteBridgeState.activeStreams = nextActive;
   remoteBridgeState.recordings = incomingRecordings.slice(0, 100);
+  remoteBridgeState.restreamStatuses = incomingRestreamStatuses;
   if (streamsChanged) saveStreamsToDisk();
 
   const registeredStreams = [];
@@ -912,7 +916,7 @@ app.post('/api/bridge/sync', (req, res) => {
       createdAt: info.createdAt
     });
   }
-  res.json({ ok: true, registeredStreams });
+  res.json({ ok: true, registeredStreams, restreamTargets });
 });
 
 // API daftar channel & status LIVE untuk halaman Studio & Penonton
@@ -1638,9 +1642,10 @@ function buildTargetRtmpFullUrl(rtmpUrl, streamKey) {
 
 function findActiveSourceForTarget(target) {
   if (target.sourceKey && target.sourceKey !== '*') {
-    const info = validStreams.get(target.sourceKey);
+    const matched = findRegisteredKey(target.sourceKey) || target.sourceKey;
+    const info = validStreams.get(matched);
     if (info && info.active && info.streamPath) {
-      return { sourceKey: target.sourceKey, streamPath: info.streamPath };
+      return { sourceKey: matched, streamPath: info.streamPath };
     }
     return null;
   }
@@ -1702,6 +1707,8 @@ function startRestreamTarget(target, sourceKey, streamPath) {
     const inUrl = `rtmp://127.0.0.1:${RTMP_PORT}${streamPath}`;
     const args = [
       '-stats',
+      '-rw_timeout', '15000000',
+      '-rtmp_live', 'live',
       '-analyzeduration', '3000000',
       '-probesize', '3000000',
       '-fflags', '+genpts',
@@ -1716,6 +1723,7 @@ function startRestreamTarget(target, sourceKey, streamPath) {
     const proc = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     state.proc = proc;
     console.log(`[RESTREAM MULAI] ${target.label} (${target.platform}) <- ${sourceKey}`);
+    pushBridgeSync();
 
     let errTail = '';
     proc.stderr.on('data', (chunk) => {
@@ -1724,6 +1732,7 @@ function startRestreamTarget(target, sourceKey, streamPath) {
         state.status = 'live';
         state.lastError = null;
         console.log(`[RESTREAM LIVE] ${target.label} (${target.platform}) aktif tayang!`);
+        pushBridgeSync();
       }
       errTail = (errTail + txt).slice(-1200);
     });
@@ -1741,6 +1750,7 @@ function startRestreamTarget(target, sourceKey, streamPath) {
       state.lastError = target.streamKey ? rawErr.split(target.streamKey).join('****') : rawErr;
       state.status = 'error';
       console.log(`[RESTREAM PUTUS] ${target.label}: ${state.lastError}`);
+      pushBridgeSync();
 
       // Auto-reconnect setelah 5 detik jika siaran sumber masih LIVE
       const latestSrc = validStreams.get(sourceKey);
@@ -1778,10 +1788,118 @@ function stopMatchingRestreams(sourceKey) {
   }
 }
 
+function applyRemoteRestreamTargets(remoteList, restartId = null) {
+  if (!Array.isArray(remoteList)) return { ok: true };
+
+  const prevById = new Map(restreamTargets.map((t) => [t.id, t]));
+  const nextIds = new Set();
+  const sanitized = [];
+
+  for (const item of remoteList) {
+    if (!item || !item.id) continue;
+    nextIds.add(item.id);
+    sanitized.push({
+      id: String(item.id),
+      platform: String(item.platform || 'custom').toLowerCase(),
+      label: String(item.label || 'Tujuan Restream'),
+      sourceKey: String(item.sourceKey || '*'),
+      rtmpUrl: String(item.rtmpUrl || ''),
+      streamKey: String(item.streamKey || ''),
+      enabled: Boolean(item.enabled),
+      createdAt: item.createdAt || new Date().toISOString()
+    });
+  }
+
+  // Hentikan restream yang dihapus atau dinonaktifkan di cPanel
+  for (const prev of restreamTargets) {
+    if (!nextIds.has(prev.id)) {
+      stopRestreamTarget(prev.id);
+    }
+  }
+
+  const prevJson = JSON.stringify(restreamTargets);
+  const nextJson = JSON.stringify(sanitized);
+  if (prevJson !== nextJson) {
+    restreamTargets.length = 0;
+    restreamTargets.push(...sanitized);
+    saveRestreamsToDisk();
+  }
+
+  let restartError = null;
+  for (const target of restreamTargets) {
+    const prev = prevById.get(target.id);
+    const configChanged =
+      !prev ||
+      prev.enabled !== target.enabled ||
+      prev.rtmpUrl !== target.rtmpUrl ||
+      prev.streamKey !== target.streamKey ||
+      prev.sourceKey !== target.sourceKey;
+
+    if (!target.enabled) {
+      stopRestreamTarget(target.id);
+      continue;
+    }
+
+    const forceRestart = restartId && target.id === restartId;
+    const isRunning = activeRestreams.has(target.id);
+    if (forceRestart || configChanged || !isRunning) {
+      const activeSrc = findActiveSourceForTarget(target);
+      if (activeSrc) {
+        if (forceRestart || configChanged || !isRunning) {
+          startRestreamTarget(target, activeSrc.sourceKey, activeSrc.streamPath);
+        }
+      } else if (forceRestart) {
+        restartError = 'Belum ada siaran lokal yang sedang LIVE. Mulai siaran dari vMix/OBS dulu.';
+      }
+    }
+  }
+
+  if (restartError) return { ok: false, error: restartError };
+  return { ok: true };
+}
+
+async function notifyStudioRestreams(req, restartId = null) {
+  if (!CPANEL_MODE || !MEDIA_BRIDGE_SECRET) return null;
+  if (!MEDIA_PUBLIC_URL && !(isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl)) return null;
+  try {
+    const mediaOrigin = getMediaOriginFromRequest(req);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(`${mediaOrigin}/api/bridge/restreams/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Secret': MEDIA_BRIDGE_SECRET
+      },
+      body: JSON.stringify({ restreamTargets, restartId }),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    const data = await resp.json().catch(() => ({}));
+    return { status: resp.status, ok: resp.ok, data };
+  } catch {
+    return { status: 502, ok: false, data: { error: 'PC Studio lokal sedang offline — nyalakan server lokal untuk meneruskan siaran.' } };
+  }
+}
+
+// Bridge: terima daftar & perintah restart Restream dari cPanel ke PC Studio
+app.post('/api/bridge/restreams/sync', (req, res) => {
+  if (!verifyBridgeSecret(req)) {
+    return res.status(403).json({ error: 'Bridge secret tidak valid.' });
+  }
+  const result = applyRemoteRestreamTargets(req.body.restreamTargets, req.body.restartId || null);
+  pushBridgeSync();
+  if (!result.ok) {
+    return res.status(400).json({ error: result.error });
+  }
+  res.json({ ok: true });
+});
+
 // API daftar tujuan Restream (YouTube / FB / Instagram / Zoom)
 app.get('/api/restreams', requireAdmin, (req, res) => {
+  const useRemoteStatus = CPANEL_MODE && isRemoteBridgeFresh();
   const list = restreamTargets.map((t) => {
-    const state = activeRestreams.get(t.id);
+    const state = useRemoteStatus ? remoteBridgeState.restreamStatuses[t.id] : activeRestreams.get(t.id);
     return {
       id: t.id,
       platform: t.platform,
@@ -1799,7 +1917,7 @@ app.get('/api/restreams', requireAdmin, (req, res) => {
 });
 
 // API tambah tujuan Restream baru (YouTube / FB / Instagram / Zoom)
-app.post('/api/restreams', requireAdmin, (req, res) => {
+app.post('/api/restreams', requireAdmin, async (req, res) => {
   const platform = String(req.body.platform || 'youtube').toLowerCase();
   const label = String(req.body.label || '').trim() || `Restream ${platform.toUpperCase()}`;
   const sourceKey = String(req.body.sourceKey || '*').trim() || '*';
@@ -1834,8 +1952,10 @@ app.post('/api/restreams', requireAdmin, (req, res) => {
   restreamTargets.push(target);
   saveRestreamsToDisk();
 
-  // Jika channel sumber sedang LIVE saat ini, langsung mulai teruskan ke YouTube/FB/IG/Zoom!
-  if (target.enabled) {
+  if (CPANEL_MODE) {
+    await notifyStudioRestreams(req);
+  } else if (target.enabled) {
+    // Jika channel sumber sedang LIVE saat ini, langsung mulai teruskan ke YouTube/FB/IG/Zoom!
     const activeSrc = findActiveSourceForTarget(target);
     if (activeSrc) {
       startRestreamTarget(target, activeSrc.sourceKey, activeSrc.streamPath);
@@ -1854,7 +1974,7 @@ app.post('/api/restreams', requireAdmin, (req, res) => {
 });
 
 // API aktifkan / nonaktifkan tujuan Restream
-app.patch('/api/restreams/:id', requireAdmin, (req, res) => {
+app.patch('/api/restreams/:id', requireAdmin, async (req, res) => {
   const target = restreamTargets.find((t) => t.id === req.params.id);
   if (!target) {
     return res.status(404).json({ error: 'Tujuan restream tidak ditemukan.' });
@@ -1874,7 +1994,9 @@ app.patch('/api/restreams/:id', requireAdmin, (req, res) => {
   }
   saveRestreamsToDisk();
 
-  if (target.enabled) {
+  if (CPANEL_MODE) {
+    await notifyStudioRestreams(req);
+  } else if (target.enabled) {
     const activeSrc = findActiveSourceForTarget(target);
     if (activeSrc) {
       startRestreamTarget(target, activeSrc.sourceKey, activeSrc.streamPath);
@@ -1887,13 +2009,23 @@ app.patch('/api/restreams/:id', requireAdmin, (req, res) => {
 });
 
 // API sambungkan ulang / mulai manual tujuan Restream
-app.post('/api/restreams/:id/restart', requireAdmin, (req, res) => {
+app.post('/api/restreams/:id/restart', requireAdmin, async (req, res) => {
   const target = restreamTargets.find((t) => t.id === req.params.id);
   if (!target) {
     return res.status(404).json({ error: 'Tujuan restream tidak ditemukan.' });
   }
   target.enabled = true;
   saveRestreamsToDisk();
+
+  if (CPANEL_MODE) {
+    const bridged = await notifyStudioRestreams(req, target.id);
+    if (!bridged || !bridged.ok) {
+      return res.status((bridged && bridged.status) || 502).json({
+        error: (bridged && bridged.data && bridged.data.error) || 'Gagal menghubungi PC Studio lokal.'
+      });
+    }
+    return res.json({ restarted: true, id: target.id });
+  }
 
   const activeSrc = findActiveSourceForTarget(target);
   if (!activeSrc) {
@@ -1905,7 +2037,7 @@ app.post('/api/restreams/:id/restart', requireAdmin, (req, res) => {
 });
 
 // API hapus tujuan Restream
-app.delete('/api/restreams/:id', requireAdmin, (req, res) => {
+app.delete('/api/restreams/:id', requireAdmin, async (req, res) => {
   const idx = restreamTargets.findIndex((t) => t.id === req.params.id);
   if (idx === -1) {
     return res.status(404).json({ error: 'Tujuan restream tidak ditemukan.' });
@@ -1913,6 +2045,9 @@ app.delete('/api/restreams/:id', requireAdmin, (req, res) => {
   stopRestreamTarget(req.params.id);
   restreamTargets.splice(idx, 1);
   saveRestreamsToDisk();
+  if (CPANEL_MODE) {
+    await notifyStudioRestreams(req);
+  }
   res.json({ deleted: true, id: req.params.id });
 });
 
@@ -1997,6 +2132,14 @@ async function pushBridgeSync() {
       });
     }
     const recordings = MEDIA_PUBLIC_URL ? buildLocalRecordingsList(MEDIA_PUBLIC_URL) : [];
+    const restreamStatuses = {};
+    for (const [destId, st] of activeRestreams.entries()) {
+      restreamStatuses[destId] = {
+        status: st.status,
+        lastError: st.lastError || null,
+        sourceKey: st.sourceKey || null
+      };
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     const resp = await fetch(`${BRIDGE_TARGET_URL}/api/bridge/sync`, {
@@ -2008,7 +2151,8 @@ async function pushBridgeSync() {
       body: JSON.stringify({
         mediaBaseUrl: MEDIA_PUBLIC_URL,
         activeStreams,
-        recordings
+        recordings,
+        restreamStatuses
       }),
       signal: controller.signal
     });
@@ -2050,6 +2194,11 @@ async function pushBridgeSync() {
         }
       }
       if (changed) saveStreamsToDisk();
+    }
+
+    // Sinkronkan tujuan Multistream (YouTube / FB / IG / Zoom) dari cPanel ke PC Studio lokal
+    if (Array.isArray(data.restreamTargets)) {
+      applyRemoteRestreamTargets(data.restreamTargets);
     }
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
