@@ -118,13 +118,16 @@
     /* Main Monitor Preview Layout */
     .preview-layout {
       display: grid;
-      grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr);
+      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
       gap: 18px;
       align-items: start;
     }
+    .preview-layout > * {
+      min-width: 0;
+    }
     @media (max-width: 860px) {
       .preview-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
     .monitor-frame {
@@ -201,6 +204,27 @@
       opacity: 0;
       pointer-events: none;
     }
+    .unmute-btn {
+      position: absolute;
+      bottom: 54px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      background: rgba(220, 38, 38, 0.94);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .unmute-btn:hover { background: #b91c1c; }
+    .unmute-btn.hidden { display: none; }
     .signal-icon {
       width: 48px;
       height: 48px;
@@ -257,22 +281,33 @@
       border-radius: 10px;
       padding: 16px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
+      min-width: 0;
+      width: 100%;
+      overflow: hidden;
     }
     .inspector-title {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
+      min-width: 0;
       padding-bottom: 10px;
       border-bottom: 1px solid #1e293b;
     }
     .inspector-title h3 {
       margin: 0;
       font-size: 15px;
+      min-width: 0;
+      flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .info-field {
+      min-width: 0;
+      width: 100%;
     }
     .info-field label {
       display: block;
@@ -286,12 +321,21 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
+      width: 100%;
     }
     .copy-box code {
-      flex: 1;
+      flex: 1 1 auto;
+      min-width: 0;
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
       padding: 6px 8px;
+      font-size: 12px;
+    }
+    .copy-box button {
+      flex-shrink: 0;
     }
     .inspector-actions {
       display: flex;
@@ -425,11 +469,13 @@
     .btn-danger:hover { background: #7f1d1d; color: #fff; }
     .share-row {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
       gap: 6px;
+      width: 100%;
     }
     .btn-share {
-      padding: 7px 8px;
+      min-width: 0;
+      padding: 7px 6px;
       font-size: 12px;
       font-weight: 600;
       border-radius: 6px;
@@ -439,8 +485,11 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .btn-wa { background: #16a34a; }
     .btn-wa:hover { background: #15803d; }
@@ -448,6 +497,10 @@
     .btn-fb:hover { background: #166fe5; }
     .btn-yt { background: #dc2626; }
     .btn-yt:hover { background: #b91c1c; }
+    .btn-ig { background: linear-gradient(135deg, #d62976, #962fbf); }
+    .btn-ig:hover { filter: brightness(0.92); }
+    .btn-zoom { background: #2d8cff; }
+    .btn-zoom:hover { background: #1a73e8; }
     .error-msg {
       color: #fca5a5;
       font-size: 13px;
@@ -579,17 +632,159 @@
       opacity: 1;
       transform: translateY(0);
     }
+    .btn-download {
+      background: #16a34a;
+      border: 1px solid #15803d;
+      color: #fff;
+      text-decoration: none;
+    }
+    .btn-download:hover { background: #15803d; }
+    .rec-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 16, 0.86);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .rec-modal.hidden { display: none; }
+    .rec-modal-box {
+      width: 100%;
+      max-width: 880px;
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 12px;
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .rec-modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .rec-modal-head h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+    .rec-modal video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 8px;
+    }
+    .restream-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .restream-field label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    .restream-field input,
+    .restream-field select {
+      width: 100%;
+    }
+    .plat-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+      text-transform: uppercase;
+      margin-right: 6px;
+    }
+    .plat-youtube { background: #dc2626; }
+    .plat-facebook { background: #1877f2; }
+    .plat-instagram { background: linear-gradient(135deg, #d62976, #962fbf); }
+    .plat-zoom { background: #2d8cff; }
+    .plat-custom { background: #475569; }
+    .err-hint {
+      display: block;
+      font-size: 11px;
+      color: #fca5a5;
+      margin-top: 4px;
+      max-width: 280px;
+      word-break: break-word;
+    }
+    .rec-cell {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 240px;
+    }
+    .rec-thumb {
+      position: relative;
+      width: 118px;
+      aspect-ratio: 16 / 9;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #050810;
+      border: 1px solid #26344f;
+      flex-shrink: 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .rec-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .rec-thumb .play-pill {
+      position: absolute;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: rgba(11, 17, 32, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      color: #fff;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .rec-thumb:hover .play-pill {
+      transform: scale(1.1);
+      background: #2563eb;
+    }
+    .rec-thumb.is-rec {
+      border-color: rgba(239, 68, 68, 0.55);
+      cursor: default;
+      font-size: 11px;
+      font-weight: 700;
+      color: #f87171;
+    }
+    .rec-info {
+      min-width: 0;
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div>
-        <h1><span class="dot-brand"></span> Live Studio</h1>
-        <p class="subtitle">Server RTMP Ingest &amp; HLS Streaming — Pantau preview siaran langsung &amp; kelola Stream Key</p>
+        <h1><span class="dot-brand"></span> Live Detik Ambon</h1>
+        <p class="subtitle">Live Studio — Pantau preview siaran langsung, kelola Stream Key, Multistream, &amp; Rekaman</p>
       </div>
       <div class="header-stats">
         <span class="stat-chip">Channel Aktif: <strong id="liveCount">0</strong> / <span id="totalCount">0</span></span>
+        <span class="stat-chip">Akun: <strong id="adminUserChip">-</strong></span>
+        <button type="button" class="btn-sm" onclick="openPassModal()">Ganti Password</button>
+        <button type="button" class="btn-sm btn-danger" onclick="logoutAccount()">Keluar</button>
       </div>
     </header>
 
@@ -613,7 +808,8 @@
               <span id="hudStatus" class="hud-pill">OFFLINE</span>
               <span id="hudTimer" class="hud-pill">00:00:00</span>
             </div>
-            <video id="previewVideo" controls autoplay muted playsinline></video>
+            <video id="previewVideo" controls autoplay playsinline></video>
+            <button id="previewUnmuteBtn" type="button" class="unmute-btn hidden" onclick="enableMainAudio()">&#128266; Klik untuk Aktifkan Suara</button>
             <div id="previewOverlay" class="monitor-overlay">
               <div class="signal-icon">&#128225;</div>
               <h3 id="overlayTitle">Menunggu Sinyal Siaran</h3>
@@ -681,6 +877,8 @@
               <a id="shareWaBtn" class="btn-share btn-wa" href="#" target="_blank" rel="noopener">WhatsApp</a>
               <a id="shareFbBtn" class="btn-share btn-fb" href="#" target="_blank" rel="noopener">Facebook</a>
               <button type="button" class="btn-share btn-yt" onclick="shareToYouTube()">YouTube</button>
+              <button type="button" class="btn-share btn-ig" onclick="shareToInstagram()">Instagram</button>
+              <button type="button" class="btn-share btn-zoom" onclick="shareToZoom()">Zoom</button>
             </div>
           </div>
         </aside>
@@ -725,6 +923,101 @@
       </div>
     </section>
 
+    <!-- RESTREAM / MULTISTREAM (YOUTUBE, FACEBOOK, INSTAGRAM, ZOOM) -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Multistream / Restream (YouTube, Facebook, Instagram, Zoom)</h2>
+          <p class="muted" style="margin:4px 0 0;">Tempelkan Stream Key dari YouTube Live, Facebook Live, Instagram, atau Zoom. Siaran dari vMix/OBS akan otomatis tayang bersamaan di website ini dan platform tujuan.</p>
+        </div>
+      </div>
+
+      <form onsubmit="addRestream(event)">
+        <div class="restream-grid">
+          <div class="restream-field">
+            <label for="rstPlatform">Platform Tujuan</label>
+            <select id="rstPlatform" onchange="onRestreamPlatformChange()">
+              <option value="youtube">YouTube Live</option>
+              <option value="facebook">Facebook Live</option>
+              <option value="instagram">Instagram Live</option>
+              <option value="zoom">Zoom Custom Live</option>
+              <option value="custom">Custom RTMP Lainnya</option>
+            </select>
+          </div>
+          <div class="restream-field">
+            <label for="rstSource">Sumber Channel</label>
+            <select id="rstSource">
+              <option value="*">Semua Channel yang LIVE</option>
+            </select>
+          </div>
+          <div class="restream-field">
+            <label for="rstLabel">Nama Tujuan</label>
+            <input id="rstLabel" type="text" placeholder="Contoh: YouTube Detik Ambon" required />
+          </div>
+          <div class="restream-field">
+            <label for="rstRtmpUrl">RTMP Server URL Tujuan</label>
+            <input id="rstRtmpUrl" type="text" value="rtmp://a.rtmp.youtube.com/live2" placeholder="rtmp://..." required />
+          </div>
+          <div class="restream-field">
+            <label for="rstStreamKey">Stream Key (dari YouTube / FB / IG / Zoom)</label>
+            <input id="rstStreamKey" type="text" placeholder="Tempel Stream Key di sini..." required />
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <button type="submit">+ Tambah Tujuan Restream</button>
+          <span id="rstErrorMsg" class="error-msg" style="margin:0;"></span>
+        </div>
+      </form>
+
+      <div class="table-wrap" style="margin-top:14px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Platform &amp; Tujuan</th>
+              <th>Sumber Channel</th>
+              <th>RTMP URL &amp; Key</th>
+              <th>Status Tayang</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="restreamTable">
+            <tr><td colspan="5" style="color:#94a3b8;">Memuat tujuan restream...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- REKAMAN SIARAN (MP4 KUALITAS ASLI) -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Rekaman Siaran (MP4 Kualitas Asli)</h2>
+          <p class="muted" style="margin:4px 0 0;">Setiap siaran live otomatis tersimpan tanpa kompresi ulang (100% jernih sesuai vMix/OBS) dan siap diunduh setelah live selesai.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="mergeRecBtn" class="btn-sm btn-monitor" onclick="mergeAllRecordings()">Gabung Jadi 1 MP4</button>
+          <button type="button" class="btn-sm" onclick="loadRecordings()">Muat Ulang</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Judul &amp; File</th>
+              <th>Channel</th>
+              <th>Waktu</th>
+              <th>Ukuran</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="recordingsTable">
+            <tr><td colspan="6" style="color:#94a3b8;">Memuat daftar rekaman...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- PANDUAN CEPAT -->
     <section class="card">
       <h2>Panduan Cepat OBS Studio / vMix / Playout</h2>
@@ -745,6 +1038,46 @@
     </section>
   </div>
 
+  <div id="recModal" class="rec-modal hidden" onclick="if (event.target === this) closeRecPlayer()">
+    <div class="rec-modal-box">
+      <div class="rec-modal-head">
+        <h3 id="recModalTitle">Putar Rekaman</h3>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <a id="recModalWa" class="btn-sm btn-wa" style="text-decoration:none; border-color:transparent;" href="#" target="_blank" rel="noopener">Bagikan WA</a>
+          <button id="recModalCopy" type="button" class="btn-sm" onclick="copyText(this.dataset.copy, 'Link Tayangan Ulang')">Salin Link</button>
+          <a id="recModalDownload" class="btn-sm btn-download" href="#" download>Download MP4</a>
+          <button type="button" class="btn-sm" onclick="closeRecPlayer()">Tutup</button>
+        </div>
+      </div>
+      <video id="recModalVideo" controls playsinline></video>
+    </div>
+  </div>
+
+  <div id="passModal" class="rec-modal hidden" onclick="if (event.target === this) closePassModal()">
+    <div class="rec-modal-box" style="max-width:440px;">
+      <div class="rec-modal-head">
+        <h3>Ganti Akun / Password Studio</h3>
+        <button type="button" class="btn-sm" onclick="closePassModal()">Tutup</button>
+      </div>
+      <form onsubmit="submitChangePassword(event)" style="display:grid; gap:10px;">
+        <div class="restream-field">
+          <label for="chgUsername">Username Baru</label>
+          <input id="chgUsername" type="text" required />
+        </div>
+        <div class="restream-field">
+          <label for="chgCurrentPass">Password Saat Ini</label>
+          <input id="chgCurrentPass" type="password" required />
+        </div>
+        <div class="restream-field">
+          <label for="chgNewPass">Password Baru (minimal 6 karakter)</label>
+          <input id="chgNewPass" type="password" minlength="6" required />
+        </div>
+        <div id="passErrorMsg" class="error-msg" style="margin:0;"></div>
+        <button type="submit">Simpan Password Baru</button>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast">Disalin ke clipboard</div>
 
   <script>
@@ -756,6 +1089,8 @@
     let mainHls = null;
     let mainAttachedKey = null;
     let mainRetryTimer = null;
+    let mainNetRetries = 0;
+    let mainMediaRetries = 0;
 
     // Multiview HLS instances: key -> { hls, videoEl, retryTimer }
     const multiPlayers = new Map();
@@ -807,6 +1142,24 @@
       window.open('https://studio.youtube.com/', '_blank', 'noopener');
     }
 
+    async function shareToInstagram() {
+      const stream = streamsData.find(s => s.streamKey === selectedKey);
+      if (!stream) return;
+      const watchFull = `${location.origin}${stream.watchUrl}`;
+      const text = `🔴 LIVE: ${stream.title}\nTonton siaran langsung: ${watchFull}`;
+      await copyText(text, 'Link & caption Instagram (siap tempel ke Story/Bio/DM)');
+      window.open('https://www.instagram.com/', '_blank', 'noopener');
+    }
+
+    async function shareToZoom() {
+      const stream = streamsData.find(s => s.streamKey === selectedKey);
+      if (!stream) return;
+      const watchFull = `${location.origin}${stream.watchUrl}`;
+      const text = `Undangan Siaran Langsung: ${stream.title}\nTonton di sini: ${watchFull}`;
+      await copyText(text, 'Link & pesan Zoom (siap tempel ke Zoom Chat)');
+      window.open('https://app.zoom.us/wc/home', '_blank', 'noopener');
+    }
+
     function formatDuration(startedAt) {
       if (!startedAt) return '00:00:00';
       const diff = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
@@ -832,6 +1185,36 @@
       }
     }
 
+    function enableMainAudio() {
+      const video = document.getElementById('previewVideo');
+      const btn = document.getElementById('previewUnmuteBtn');
+      video.muted = false;
+      video.volume = 1;
+      video.play().catch(() => {});
+      btn.classList.add('hidden');
+    }
+
+    async function playMainWithAudioFallback(video) {
+      const btn = document.getElementById('previewUnmuteBtn');
+      video.muted = false;
+      video.volume = 1;
+      try {
+        await video.play();
+        btn.classList.add('hidden');
+      } catch {
+        video.muted = true;
+        try { await video.play(); } catch {}
+        btn.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('previewVideo').addEventListener('volumechange', () => {
+      const video = document.getElementById('previewVideo');
+      if (!video.muted && video.volume > 0) {
+        document.getElementById('previewUnmuteBtn').classList.add('hidden');
+      }
+    });
+
     // --- MAIN PREVIEW PLAYER ---
     function destroyMainPreview() {
       clearTimeout(mainRetryTimer);
@@ -843,6 +1226,7 @@
       video.removeAttribute('src');
       video.load();
       mainAttachedKey = null;
+      document.getElementById('previewUnmuteBtn').classList.add('hidden');
     }
 
     function attachMainHls(stream) {
@@ -857,36 +1241,70 @@
       const hlsUrl = stream.hlsUrl || `/hls/live/${encodeURIComponent(stream.streamKey)}/index.m3u8`;
 
       if (Hls.isSupported()) {
+        mainNetRetries = 0;
+        mainMediaRetries = 0;
         mainHls = new Hls({
           lowLatencyMode: true,
-          liveSyncDurationCount: 2,
-          manifestLoadingMaxRetry: 4,
-          manifestLoadingRetryDelay: 1200
+          liveSyncDuration: 2.5,
+          liveMaxLatencyDuration: 8,
+          liveDurationInfinity: true,
+          maxBufferLength: 10,
+          maxMaxBufferLength: 18,
+          backBufferLength: 6,
+          maxBufferHole: 1.0,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 8,
+          highBufferWatchdogPeriod: 2,
+          maxLiveSyncPlaybackRate: 1.1,
+          enableWorker: true,
+          manifestLoadingMaxRetry: 10,
+          manifestLoadingRetryDelay: 800,
+          levelLoadingMaxRetry: 10,
+          levelLoadingRetryDelay: 800,
+          fragLoadingMaxRetry: 10,
+          fragLoadingRetryDelay: 800
         });
         mainHls.loadSource(hlsUrl);
         mainHls.attachMedia(video);
 
         mainHls.on(Hls.Events.MANIFEST_PARSED, () => {
+          mainNetRetries = 0;
+          mainMediaRetries = 0;
           overlay.classList.add('hidden');
-          video.play().catch(() => {});
+          playMainWithAudioFallback(video);
+        });
+
+        mainHls.on(Hls.Events.FRAG_LOADED, () => {
+          mainNetRetries = 0;
         });
 
         mainHls.on(Hls.Events.ERROR, (event, data) => {
-          if (data.fatal) {
-            destroyMainPreview();
-            overlayTitle.textContent = 'Menyiapkan Preview Siaran...';
-            overlayDesc.textContent = 'Menunggu segmen video HLS pertama dari server.';
-            overlay.classList.remove('hidden');
-            mainRetryTimer = setTimeout(() => {
-              syncMainPreview(true);
-            }, 2000);
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && mainNetRetries < 5) {
+            mainNetRetries++;
+            setTimeout(() => {
+              if (mainHls) mainHls.startLoad();
+            }, 1000);
+            return;
           }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mainMediaRetries < 3) {
+            mainMediaRetries++;
+            mainHls.recoverMediaError();
+            return;
+          }
+          destroyMainPreview();
+          overlayTitle.textContent = 'Menghubungkan ulang preview...';
+          overlayDesc.textContent = 'Koneksi sedang menyesuaikan, preview akan lanjut otomatis.';
+          overlay.classList.remove('hidden');
+          mainRetryTimer = setTimeout(() => {
+            syncMainPreview(true);
+          }, 2000);
         });
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = hlsUrl;
         video.addEventListener('loadedmetadata', () => {
           overlay.classList.add('hidden');
-          video.play().catch(() => {});
+          playMainWithAudioFallback(video);
         }, { once: true });
       }
     }
@@ -1016,9 +1434,19 @@
       if (Hls.isSupported()) {
         const hls = new Hls({
           lowLatencyMode: true,
-          liveSyncDurationCount: 2,
-          manifestLoadingMaxRetry: 3,
-          manifestLoadingRetryDelay: 1500
+          liveSyncDuration: 2.5,
+          liveMaxLatencyDuration: 8,
+          liveDurationInfinity: true,
+          maxBufferLength: 8,
+          maxMaxBufferLength: 14,
+          backBufferLength: 4,
+          maxBufferHole: 1.0,
+          maxLiveSyncPlaybackRate: 1.1,
+          enableWorker: true,
+          manifestLoadingMaxRetry: 8,
+          manifestLoadingRetryDelay: 1000,
+          fragLoadingMaxRetry: 8,
+          fragLoadingRetryDelay: 1000
         });
         const entry = { hls, videoEl, retryTimer: null };
         multiPlayers.set(stream.streamKey, entry);
@@ -1135,6 +1563,17 @@
           ${item.active ? '[LIVE] ' : '[Offline] '}${escapeHtml(item.title)} (${escapeHtml(item.streamKey)})
         </option>
       `).join('');
+
+      const rstSource = document.getElementById('rstSource');
+      if (rstSource) {
+        const prev = rstSource.value || '*';
+        rstSource.innerHTML =
+          '<option value="*">Semua Channel yang LIVE</option>' +
+          streamsData.map(item => `
+            <option value="${escapeHtml(item.streamKey)}">${escapeHtml(item.title)} (${escapeHtml(item.streamKey)})</option>
+          `).join('');
+        rstSource.value = Array.from(rstSource.options).some(o => o.value === prev) ? prev : '*';
+      }
     }
 
     function renderTable() {
@@ -1262,8 +1701,398 @@
         : '00:00:00';
     }, 1000);
 
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      let i = 0;
+      let val = bytes;
+      while (val >= 1024 && i < units.length - 1) {
+        val /= 1024;
+        i++;
+      }
+      return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return '-';
+      try {
+        return new Date(iso).toLocaleString('id-ID', {
+          day: '2-digit', month: 'short', year: 'numeric',
+          hour: '2-digit', minute: '2-digit'
+        });
+      } catch {
+        return iso;
+      }
+    }
+
+    let recordingsData = [];
+    let lastRecordingsSig = '';
+
+    function getRecThumbUrl(filename) {
+      const base = String(filename || '').replace(/\.mp4$/i, '');
+      return `/thumb/v/${encodeURIComponent(base)}.jpg`;
+    }
+
+    function retryRecThumb(img) {
+      const tries = Number(img.dataset.tries || 0);
+      if (tries >= 3) return;
+      img.dataset.tries = String(tries + 1);
+      setTimeout(() => {
+        const cleanSrc = img.src.split('?')[0];
+        img.src = `${cleanSrc}?r=${Date.now()}`;
+      }, 1500 * (tries + 1));
+    }
+
+    async function loadRecordings(force = false) {
+      try {
+        const res = await fetch('/api/recordings');
+        const list = await res.json();
+        recordingsData = list;
+        const tbody = document.getElementById('recordingsTable');
+
+        const sig = JSON.stringify(list.map(r => [r.filename, r.title, r.size, r.recording, r.processing]));
+        if (!force && sig === lastRecordingsSig) return;
+        lastRecordingsSig = sig;
+
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:#94a3b8;">Belum ada rekaman. Mulai live dari vMix/OBS dan rekaman MP4 akan otomatis tersimpan di sini.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = list.map(rec => {
+          const safeTitle = escapeHtml(rec.title);
+          const safeFile = escapeHtml(rec.filename);
+          const safeKey = escapeHtml(rec.streamKey);
+          const statusHtml = rec.recording
+            ? '<span class="status-pill status-live"><span class="pulse"></span>Merekam...</span>'
+            : rec.processing
+              ? '<span class="status-pill status-off" style="color:#fde047; border-color:rgba(234,179,8,0.4);">Memproses MP4...</span>'
+              : '<span class="status-pill status-off" style="color:#86efac; border-color:rgba(34,197,94,0.35); background:rgba(34,197,94,0.12);">Siap Unduh</span>';
+
+          const fullReplayUrl = rec.watchUrl ? `${location.origin}${rec.watchUrl}` : '';
+          const waReplayUrl = fullReplayUrl
+            ? `https://wa.me/?text=${encodeURIComponent(`▶ ${rec.title}\nFile: ${rec.filename}\nTonton di sini: ${fullReplayUrl}`)}`
+            : '#';
+          const thumbUrl = getRecThumbUrl(rec.filename);
+          const thumbHtml = rec.recording
+            ? '<div class="rec-thumb is-rec">● REC</div>'
+            : rec.processing
+              ? '<div class="rec-thumb is-rec" style="color:#fde047; border-color:rgba(234,179,8,0.4);">MP4...</div>'
+              : `
+                <div class="rec-thumb" title="Klik untuk putar video" data-play="${escapeHtml(rec.playUrl)}" data-dl="${escapeHtml(rec.downloadUrl)}" data-title="${safeTitle}" data-watch="${escapeHtml(fullReplayUrl)}" data-wa="${escapeHtml(waReplayUrl)}" onclick="openRecPlayer(this.dataset.play, this.dataset.dl, this.dataset.title, this.dataset.watch, this.dataset.wa)">
+                  <img src="${escapeHtml(thumbUrl)}" alt="${safeTitle}" onerror="retryRecThumb(this)" />
+                  <span class="play-pill">&#9654;</span>
+                </div>
+              `;
+
+          const actionsHtml = rec.recording
+            ? '<span style="font-size:12px; color:#94a3b8;">Otomatis jadi 1 MP4 utuh saat live berhenti</span>'
+            : rec.processing
+              ? '<span style="font-size:12px; color:#94a3b8;">Sedang menyusun MP4...</span>'
+              : `
+                <div class="actions">
+                  <button type="button" class="btn-sm btn-monitor" data-play="${escapeHtml(rec.playUrl)}" data-dl="${escapeHtml(rec.downloadUrl)}" data-title="${safeTitle}" data-watch="${escapeHtml(fullReplayUrl)}" data-wa="${escapeHtml(waReplayUrl)}" onclick="openRecPlayer(this.dataset.play, this.dataset.dl, this.dataset.title, this.dataset.watch, this.dataset.wa)">Putar</button>
+                  <a class="btn-sm" style="text-decoration:none;" href="${escapeHtml(rec.watchUrl)}" target="_blank" rel="noopener">Link Tonton</a>
+                  <button type="button" class="btn-sm" data-copy="${escapeHtml(fullReplayUrl)}" data-label="Link Tayangan Ulang" onclick="copyText(this.dataset.copy, this.dataset.label)">Salin Link</button>
+                  <a class="btn-sm btn-wa" style="text-decoration:none; border-color:transparent;" href="${escapeHtml(waReplayUrl)}" target="_blank" rel="noopener">Bagikan WA</a>
+                  <a class="btn-sm btn-download" href="${escapeHtml(rec.downloadUrl)}" download="${safeFile}">Download MP4</a>
+                  <button type="button" class="btn-sm btn-danger" data-file="${safeFile}" onclick="deleteRecording(this.dataset.file)">Hapus</button>
+                </div>
+              `;
+
+          return `
+            <tr>
+              <td>
+                <div class="rec-cell">
+                  ${thumbHtml}
+                  <div class="rec-info">
+                    <strong>${safeTitle}</strong><br />
+                    <small style="color:#94a3b8; font-family:ui-monospace,Consolas,monospace; word-break:break-all;">${safeFile}</small>
+                  </div>
+                </div>
+              </td>
+              <td><code>${safeKey}</code></td>
+              <td style="white-space:nowrap;">${escapeHtml(formatDateTime(rec.createdAt))}</td>
+              <td style="white-space:nowrap;">${formatBytes(rec.size)}</td>
+              <td>${statusHtml}</td>
+              <td>${actionsHtml}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Gagal memuat daftar rekaman:', err);
+      }
+    }
+
+    function openRecPlayer(playUrl, downloadUrl, title, watchUrl, waUrl) {
+      const modal = document.getElementById('recModal');
+      const video = document.getElementById('recModalVideo');
+      document.getElementById('recModalTitle').textContent = title || 'Putar Rekaman';
+      document.getElementById('recModalDownload').href = downloadUrl;
+      document.getElementById('recModalWa').href = waUrl || '#';
+      document.getElementById('recModalCopy').dataset.copy = watchUrl || '';
+      video.src = playUrl;
+      modal.classList.remove('hidden');
+      video.play().catch(() => {});
+    }
+
+    function closeRecPlayer() {
+      const modal = document.getElementById('recModal');
+      const video = document.getElementById('recModalVideo');
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      modal.classList.add('hidden');
+    }
+
+    async function deleteRecording(filename) {
+      if (!confirm(`Hapus rekaman "${filename}"?`)) return;
+      const res = await fetch(`/api/recordings/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Rekaman dihapus');
+        loadRecordings();
+      }
+    }
+
+    async function mergeAllRecordings() {
+      const readyFiles = recordingsData
+        .filter(r => !r.recording && !r.processing && !r.filename.includes('_GABUNGAN.mp4'))
+        .map(r => r.filename);
+
+      if (readyFiles.length < 2) {
+        showToast('Minimal butuh 2 file rekaman untuk digabungkan');
+        return;
+      }
+
+      if (!confirm(`Gabungkan ${readyFiles.length} file rekaman menjadi 1 file MP4 utuh?`)) return;
+
+      const btn = document.getElementById('mergeRecBtn');
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menggabungkan...';
+
+      try {
+        const res = await fetch('/api/recordings/merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files: readyFiles })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || 'Gagal menggabungkan rekaman');
+        } else {
+          showToast(`Berhasil digabung: ${data.filename}`);
+          loadRecordings();
+        }
+      } catch {
+        showToast('Gagal menghubungi server untuk menggabungkan rekaman');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    }
+
+    // --- MULTISTREAM / RESTREAM ---
+    const RESTREAM_PRESETS = {
+      youtube: { url: 'rtmp://a.rtmp.youtube.com/live2', placeholder: 'Contoh: abcd-efgh-ijkl-mnop-qrst (dari YouTube Studio)' },
+      facebook: { url: 'rtmps://live-api-s.facebook.com:443/rtmp', placeholder: 'Contoh: FB-123456-0-AbCd... (dari Facebook Live Producer)' },
+      instagram: { url: 'rtmps://live-upload.instagram.com:443/rtmp', placeholder: 'Tempel Stream Key dari Instagram Live Producer' },
+      zoom: { url: '', placeholder: 'Tempel Stream Key dari Zoom Custom Live Streaming' },
+      custom: { url: '', placeholder: 'Tempel Stream Key tujuan RTMP' }
+    };
+
+    function onRestreamPlatformChange() {
+      const plat = document.getElementById('rstPlatform').value;
+      const preset = RESTREAM_PRESETS[plat] || RESTREAM_PRESETS.custom;
+      const urlInput = document.getElementById('rstRtmpUrl');
+      const keyInput = document.getElementById('rstStreamKey');
+      urlInput.value = preset.url;
+      keyInput.placeholder = preset.placeholder;
+    }
+
+    async function loadRestreams() {
+      try {
+        const res = await fetch('/api/restreams');
+        const list = await res.json();
+        const tbody = document.getElementById('restreamTable');
+
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color:#94a3b8;">Belum ada tujuan restream. Tambahkan Stream Key YouTube, Facebook, Instagram, atau Zoom di atas.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = list.map(item => {
+          const platClass = `plat-${escapeHtml(item.platform)}`;
+          const safeLabel = escapeHtml(item.label);
+          const safeSource = item.sourceKey === '*' ? 'Semua Channel' : escapeHtml(item.sourceKey);
+          const safeUrl = escapeHtml(item.rtmpUrl);
+          const safeKey = escapeHtml(item.maskedKey);
+          const safeId = escapeHtml(item.id);
+
+          let statusHtml = '<span class="status-pill status-off">Siaga</span>';
+          if (!item.enabled) {
+            statusHtml = '<span class="status-pill status-off">Nonaktif</span>';
+          } else if (item.status === 'live') {
+            statusHtml = '<span class="status-pill status-live"><span class="pulse"></span>ON AIR</span>';
+          } else if (item.status === 'connecting') {
+            statusHtml = '<span class="status-pill status-off" style="color:#fde047; border-color:rgba(234,179,8,0.4);">Menghubungkan...</span>';
+          } else if (item.status === 'error') {
+            statusHtml = `<span class="status-pill status-off" style="color:#fca5a5; border-color:rgba(239,68,68,0.45);">Gagal</span>${item.lastError ? `<span class="err-hint">${escapeHtml(item.lastError)}</span>` : ''}`;
+          }
+
+          return `
+            <tr>
+              <td>
+                <span class="plat-badge ${platClass}">${escapeHtml(item.platform)}</span>
+                <strong>${safeLabel}</strong>
+              </td>
+              <td><code>${safeSource}</code></td>
+              <td>
+                <code>${safeUrl}</code><br />
+                <small style="color:#94a3b8;">Key: <code>${safeKey}</code></small>
+              </td>
+              <td>${statusHtml}</td>
+              <td>
+                <div class="actions">
+                  <button type="button" class="btn-sm ${item.enabled ? '' : 'btn-monitor'}" data-id="${safeId}" data-next="${!item.enabled}" onclick="toggleRestream(this.dataset.id, this.dataset.next === 'true')">${item.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                  <button type="button" class="btn-sm btn-monitor" data-id="${safeId}" onclick="restartRestream(this.dataset.id)">Mulai / Ulang</button>
+                  <button type="button" class="btn-sm btn-danger" data-id="${safeId}" onclick="deleteRestream(this.dataset.id)">Hapus</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Gagal memuat tujuan restream:', err);
+      }
+    }
+
+    async function addRestream(event) {
+      event.preventDefault();
+      const errEl = document.getElementById('rstErrorMsg');
+      errEl.textContent = '';
+
+      const payload = {
+        platform: document.getElementById('rstPlatform').value,
+        sourceKey: document.getElementById('rstSource').value,
+        label: document.getElementById('rstLabel').value,
+        rtmpUrl: document.getElementById('rstRtmpUrl').value,
+        streamKey: document.getElementById('rstStreamKey').value,
+        enabled: true
+      };
+
+      const res = await fetch('/api/restreams', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Gagal menambah tujuan restream.';
+        return;
+      }
+
+      document.getElementById('rstLabel').value = '';
+      document.getElementById('rstStreamKey').value = '';
+      showToast(`Tujuan ${data.label} disimpan — otomatis tayang saat LIVE`);
+      loadRestreams();
+    }
+
+    async function toggleRestream(id, enabled) {
+      const res = await fetch(`/api/restreams/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      if (res.ok) {
+        showToast(enabled ? 'Restream diaktifkan' : 'Restream dinonaktifkan');
+        loadRestreams();
+      }
+    }
+
+    async function restartRestream(id) {
+      const res = await fetch(`/api/restreams/${encodeURIComponent(id)}/restart`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Gagal memulai restream');
+      } else {
+        showToast('Menghubungkan ulang ke platform tujuan...');
+      }
+      loadRestreams();
+    }
+
+    async function deleteRestream(id) {
+      if (!confirm('Hapus tujuan restream ini?')) return;
+      const res = await fetch(`/api/restreams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Tujuan restream dihapus');
+        loadRestreams();
+      }
+    }
+
+    // --- AUTENTIKASI STUDIO ---
+    async function loadAccountInfo() {
+      try {
+        const res = await fetch('/api/auth/me');
+        const info = await res.json();
+        if (!info.authenticated) {
+          window.location.href = '/login';
+          return;
+        }
+        document.getElementById('adminUserChip').textContent = info.username;
+        document.getElementById('chgUsername').value = info.username;
+        if (info.isDefaultPassword) {
+          showToast('Disarankan segera mengganti password bawaan lewat tombol Ganti Password');
+        }
+      } catch {}
+    }
+
+    function openPassModal() {
+      document.getElementById('passErrorMsg').textContent = '';
+      document.getElementById('chgCurrentPass').value = '';
+      document.getElementById('chgNewPass').value = '';
+      document.getElementById('passModal').classList.remove('hidden');
+    }
+
+    function closePassModal() {
+      document.getElementById('passModal').classList.add('hidden');
+    }
+
+    async function submitChangePassword(event) {
+      event.preventDefault();
+      const errEl = document.getElementById('passErrorMsg');
+      errEl.textContent = '';
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          newUsername: document.getElementById('chgUsername').value,
+          currentPassword: document.getElementById('chgCurrentPass').value,
+          newPassword: document.getElementById('chgNewPass').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Gagal mengganti password.';
+        return;
+      }
+      document.getElementById('adminUserChip').textContent = data.username;
+      closePassModal();
+      showToast('Akun & password berhasil diperbarui');
+    }
+
+    async function logoutAccount() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/login';
+    }
+
+    loadAccountInfo();
     loadStreams();
+    loadRecordings();
+    loadRestreams();
     setInterval(loadStreams, 3500);
+    setInterval(loadRecordings, 5000);
+    setInterval(loadRestreams, 4000);
   </script>
 </body>
 </html>

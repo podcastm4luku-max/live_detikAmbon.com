@@ -1,5 +1,9 @@
 node_modules/
 media/
+recordings/
 data/
 bin/
+.env
+.env.*
+!.env.example
 *.log

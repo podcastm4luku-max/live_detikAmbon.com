@@ -64,6 +64,27 @@
       opacity: 0;
       pointer-events: none;
     }
+    .unmute-btn {
+      position: absolute;
+      bottom: 58px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      background: rgba(220, 38, 38, 0.94);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 999px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .unmute-btn:hover { background: #b91c1c; }
+    .unmute-btn.hidden { display: none; }
     .overlay h3 {
       margin: 0 0 6px;
       font-size: 18px;
@@ -101,6 +122,11 @@
       background: #334155;
       color: #cbd5e1;
     }
+    .badge.replay {
+      background: #2563eb;
+      color: #fff;
+    }
+    .badge.replay .dot { display: none; }
     .badge .dot {
       width: 8px;
       height: 8px;
@@ -171,18 +197,58 @@
     .share-fb:hover { background: #166fe5; }
     .share-yt { background: #dc2626; }
     .share-yt:hover { background: #b91c1c; }
+    .share-ig { background: linear-gradient(135deg, #d62976, #962fbf); }
+    .share-ig:hover { filter: brightness(0.92); }
+    .share-zoom { background: #2d8cff; }
+    .share-zoom:hover { background: #1a73e8; }
     .share-copy { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; }
     .share-copy:hover { background: #334155; }
+    .replay-thumb {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #050810;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .replay-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .replay-thumb .play-icon {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(11, 17, 32, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      color: #fff;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="topbar">
-      <a class="back-link" href="/">&larr; Kembali ke Live Studio</a>
+      <strong style="font-size:15px; color:#f8fafc; display:inline-flex; align-items:center; gap:8px;">
+        <span style="width:9px; height:9px; border-radius:50%; background:#ef4444; display:inline-block;"></span>
+        Live Detik Ambon
+      </strong>
+      <a id="studioNavLink" class="back-link" href="/" style="display:none;">Buka Live Studio &rarr;</a>
     </div>
 
     <div class="player-box">
-      <video id="videoPlayer" controls autoplay muted playsinline></video>
+      <video id="videoPlayer" controls autoplay playsinline></video>
+      <button id="unmuteBtn" type="button" class="unmute-btn hidden" onclick="enableAudio()">&#128266; Klik untuk Aktifkan Suara</button>
       <div id="offlineOverlay" class="overlay">
         <h3 id="overlayTitle">Menunggu siaran dimulai...</h3>
         <p id="overlayDesc">Player akan terhubung otomatis begitu broadcaster mulai mengirim siaran.</p>
@@ -198,6 +264,8 @@
         <a id="watchShareWa" class="share-btn share-wa" href="#" target="_blank" rel="noopener">WhatsApp</a>
         <a id="watchShareFb" class="share-btn share-fb" href="#" target="_blank" rel="noopener">Facebook</a>
         <button type="button" class="share-btn share-yt" onclick="shareWatchToYouTube()">YouTube</button>
+        <button type="button" class="share-btn share-ig" onclick="shareWatchToInstagram()">Instagram</button>
+        <button type="button" class="share-btn share-zoom" onclick="shareWatchToZoom()">Zoom</button>
         <button type="button" id="copyWatchBtn" class="share-btn share-copy" onclick="copyWatchLink()">Salin Link</button>
         <span id="statusBadge" class="badge off"><span class="dot"></span><span id="badgeText">OFFLINE</span></span>
       </div>
@@ -207,14 +275,21 @@
       <h3>Channel Lainnya</h3>
       <div id="channelList" class="channel-list"></div>
     </div>
+
+    <div id="replaysSection" class="channels" style="display:none;">
+      <h3>Tayangan Ulang / Rekaman Tersimpan</h3>
+      <div id="replayList" class="channel-list"></div>
+    </div>
   </div>
 
   <script>
     const params = new URLSearchParams(location.search);
+    const videoFileParam = params.get('video');
     const streamKey = params.get('stream') || 'ch1-live-2026';
     let hlsUrl = `/hls/live/${encodeURIComponent(streamKey)}/index.m3u8`;
 
     const video = document.getElementById('videoPlayer');
+    const unmuteBtn = document.getElementById('unmuteBtn');
     const titleEl = document.getElementById('title');
     const streamIdEl = document.getElementById('streamId');
     const badgeEl = document.getElementById('statusBadge');
@@ -223,12 +298,19 @@
     const overlayTitleEl = document.getElementById('overlayTitle');
     const overlayDescEl = document.getElementById('overlayDesc');
     const channelListEl = document.getElementById('channelList');
+    const replaysSectionEl = document.getElementById('replaysSection');
+    const replayListEl = document.getElementById('replayList');
 
-    streamIdEl.textContent = `Channel ID: ${streamKey}`;
+    streamIdEl.textContent = videoFileParam ? `Tayangan Ulang: ${videoFileParam}` : `Channel ID: ${streamKey}`;
 
     let hls = null;
     let isPlayingLive = false;
+    let currentReplayFile = null;
     let retryTimer = null;
+    let mediaRecoveryCount = 0;
+    let networkRecoveryCount = 0;
+    let lastPlayTime = 0;
+    let stallCounter = 0;
 
     function escapeHtml(str) {
       return String(str)
@@ -273,7 +355,51 @@
       window.open('https://studio.youtube.com/', '_blank', 'noopener');
     }
 
+    async function shareWatchToInstagram() {
+      const label = titleEl.textContent || 'Siaran Langsung';
+      const text = `🔴 LIVE: ${label}\nTonton siaran langsung: ${location.href}`;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {}
+      window.open('https://www.instagram.com/', '_blank', 'noopener');
+    }
+
+    async function shareWatchToZoom() {
+      const label = titleEl.textContent || 'Siaran Langsung';
+      const text = `Undangan Siaran Langsung: ${label}\nTonton di sini: ${location.href}`;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {}
+      window.open('https://app.zoom.us/wc/home', '_blank', 'noopener');
+    }
+
     updateShareLinks('Siaran Langsung');
+
+    function enableAudio() {
+      video.muted = false;
+      video.volume = 1;
+      video.play().catch(() => {});
+      unmuteBtn.classList.add('hidden');
+    }
+
+    async function playWithAudioFallback() {
+      video.muted = false;
+      video.volume = 1;
+      try {
+        await video.play();
+        unmuteBtn.classList.add('hidden');
+      } catch {
+        video.muted = true;
+        try { await video.play(); } catch {}
+        unmuteBtn.classList.remove('hidden');
+      }
+    }
+
+    video.addEventListener('volumechange', () => {
+      if (!video.muted && video.volume > 0) {
+        unmuteBtn.classList.add('hidden');
+      }
+    });
 
     function destroyPlayer() {
       clearTimeout(retryTimer);
@@ -282,6 +408,7 @@
         hls = null;
       }
       isPlayingLive = false;
+      unmuteBtn.classList.add('hidden');
     }
 
     function startPlayer() {
@@ -289,39 +416,175 @@
       destroyPlayer();
 
       if (Hls.isSupported()) {
+        mediaRecoveryCount = 0;
+        networkRecoveryCount = 0;
         hls = new Hls({
           lowLatencyMode: true,
-          liveSyncDurationCount: 2,
-          manifestLoadingMaxRetry: 4,
-          manifestLoadingRetryDelay: 1500
+          liveSyncDuration: 2.5,
+          liveMaxLatencyDuration: 8,
+          liveDurationInfinity: true,
+          maxBufferLength: 10,
+          maxMaxBufferLength: 18,
+          backBufferLength: 6,
+          maxBufferHole: 1.0,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 8,
+          highBufferWatchdogPeriod: 2,
+          maxLiveSyncPlaybackRate: 1.1,
+          enableWorker: true,
+          manifestLoadingMaxRetry: 10,
+          manifestLoadingRetryDelay: 800,
+          manifestLoadingMaxRetryTimeout: 10000,
+          levelLoadingMaxRetry: 10,
+          levelLoadingRetryDelay: 800,
+          fragLoadingMaxRetry: 10,
+          fragLoadingRetryDelay: 800,
+          fragLoadingMaxRetryTimeout: 10000
         });
         hls.loadSource(hlsUrl);
         hls.attachMedia(video);
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           isPlayingLive = true;
+          mediaRecoveryCount = 0;
+          networkRecoveryCount = 0;
           overlayEl.classList.add('hidden');
-          video.play().catch(() => {});
+          playWithAudioFallback();
+        });
+
+        hls.on(Hls.Events.FRAG_LOADED, () => {
+          networkRecoveryCount = 0;
         });
 
         hls.on(Hls.Events.ERROR, (event, data) => {
-          if (data.fatal) {
-            destroyPlayer();
-            overlayTitleEl.textContent = 'Menghubungkan ulang ke siaran...';
-            overlayDescEl.textContent = 'Menunggu segmen video HLS tersedia dari server.';
-            overlayEl.classList.remove('hidden');
-            retryTimer = setTimeout(() => {
-              checkStatus();
-            }, 3000);
+          if (!data.fatal) return;
+
+          // Pulihkan otomatis tanpa memutus video saat sinyal drop sebentar
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveryCount < 5) {
+            networkRecoveryCount++;
+            setTimeout(() => {
+              if (hls) hls.startLoad();
+            }, 1000);
+            return;
           }
+
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryCount < 3) {
+            mediaRecoveryCount++;
+            hls.recoverMediaError();
+            return;
+          }
+
+          destroyPlayer();
+          overlayTitleEl.textContent = 'Menghubungkan ulang ke siaran...';
+          overlayDescEl.textContent = 'Koneksi sedang menyesuaikan, video akan lanjut otomatis.';
+          overlayEl.classList.remove('hidden');
+          retryTimer = setTimeout(() => {
+            checkStatus();
+          }, 2000);
         });
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = hlsUrl;
         video.addEventListener('loadedmetadata', () => {
           isPlayingLive = true;
           overlayEl.classList.add('hidden');
-          video.play().catch(() => {});
+          playWithAudioFallback();
         }, { once: true });
+      }
+    }
+
+    function setBadgeMode(mode) {
+      badgeEl.classList.remove('off', 'replay');
+      if (mode === 'live') {
+        badgeTextEl.textContent = 'LIVE';
+      } else if (mode === 'replay') {
+        badgeEl.classList.add('replay');
+        badgeTextEl.textContent = 'TAYANGAN ULANG';
+      } else {
+        badgeEl.classList.add('off');
+        badgeTextEl.textContent = 'OFFLINE';
+      }
+    }
+
+    function getVideoThumbUrl(filename) {
+      const base = String(filename || '').replace(/\.mp4$/i, '');
+      return `/thumb/v/${encodeURIComponent(base)}.jpg`;
+    }
+
+    function retryThumb(img) {
+      const tries = Number(img.dataset.tries || 0);
+      if (tries >= 3) return;
+      img.dataset.tries = String(tries + 1);
+      setTimeout(() => {
+        const cleanSrc = img.src.split('?')[0];
+        img.src = `${cleanSrc}?r=${Date.now()}`;
+      }, 1500 * (tries + 1));
+    }
+
+    function playReplayVideo(recording) {
+      if (!recording || !recording.playUrl) return;
+      if (currentReplayFile === recording.filename) return;
+      destroyPlayer();
+      currentReplayFile = recording.filename;
+      overlayEl.classList.add('hidden');
+      video.poster = getVideoThumbUrl(recording.filename);
+      video.src = recording.playUrl;
+      video.load();
+      playWithAudioFallback();
+    }
+
+    let lastReplaysSig = '';
+
+    async function loadReplaysList() {
+      try {
+        const res = await fetch('/api/recordings');
+        const list = await res.json();
+        const finished = list.filter(r => !r.recording && !r.processing && r.watchUrl);
+
+        if (videoFileParam) {
+          const match = finished.find(r => r.filename === videoFileParam);
+          if (match) {
+            titleEl.textContent = match.title;
+            document.title = `${match.title} - Tayangan Ulang`;
+            streamIdEl.textContent = `Tayangan Ulang • ${match.streamKey}`;
+            setBadgeMode('replay');
+            updateShareLinks(match.title);
+            playReplayVideo(match);
+          } else {
+            titleEl.textContent = 'Rekaman tidak ditemukan';
+            setBadgeMode('off');
+            overlayTitleEl.textContent = 'Video rekaman tidak tersedia';
+            overlayDescEl.textContent = 'File rekaman mungkin sudah dihapus atau masih diproses.';
+            overlayEl.classList.remove('hidden');
+          }
+        }
+
+        if (finished.length) {
+          replaysSectionEl.style.display = 'block';
+          const topList = finished.slice(0, 8);
+          const activeFile = videoFileParam || currentReplayFile || '';
+          const sig = JSON.stringify(topList.map(r => [r.filename, r.title, r.filename === activeFile]));
+          if (sig !== lastReplaysSig) {
+            lastReplaysSig = sig;
+            replayListEl.innerHTML = topList.map(rec => `
+              <a class="channel-card ${rec.filename === activeFile ? 'current' : ''}" href="${escapeHtml(rec.watchUrl)}">
+                <div class="replay-thumb">
+                  <img src="${escapeHtml(getVideoThumbUrl(rec.filename))}" alt="${escapeHtml(rec.title)}" onerror="retryThumb(this)" />
+                  <span class="play-icon">&#9654;</span>
+                </div>
+                <div class="ch-title">${escapeHtml(rec.title)}</div>
+                <div class="ch-sub">
+                  <span>${escapeHtml(rec.streamKey)}</span>
+                  <span style="color:#60a5fa; font-weight:600;">Tayangan Ulang</span>
+                </div>
+              </a>
+            `).join('');
+          }
+        } else {
+          lastReplaysSig = '';
+          replaysSectionEl.style.display = 'none';
+        }
+      } catch (err) {
+        console.error('Gagal memuat daftar rekaman:', err);
       }
     }
 
@@ -329,56 +592,116 @@
       try {
         const res = await fetch('/api/streams');
         const list = await res.json();
+
+        channelListEl.innerHTML = list.map(ch => `
+          <a class="channel-card ${!videoFileParam && ch.streamKey === streamKey ? 'current' : ''}" href="${escapeHtml(ch.watchUrl)}">
+            <div class="ch-title">${escapeHtml(ch.title)}</div>
+            <div class="ch-sub">
+              <span>${escapeHtml(ch.streamKey)}</span>
+              <span class="${ch.active ? 'live-text' : ''}">${ch.active ? '● LIVE' : (ch.latestRecording ? 'Replay' : 'Offline')}</span>
+            </div>
+          </a>
+        `).join('');
+
+        // Jika halaman dibuka lewat link khusus rekaman (?video=...), cukup tampilkan daftar channel & biarkan VOD berputar
+        if (videoFileParam) return;
+
         const current = list.find(s => s.streamKey === streamKey);
 
         if (current) {
           titleEl.textContent = current.title;
-          document.title = `${current.title} - Live`;
           updateShareLinks(current.title);
-          badgeTextEl.textContent = current.active ? 'LIVE' : 'OFFLINE';
-          badgeEl.classList.toggle('off', !current.active);
 
           if (current.hlsUrl) {
             hlsUrl = current.hlsUrl;
           }
           if (current.active) {
+            document.title = `${current.title} - Live`;
+            setBadgeMode('live');
+            streamIdEl.textContent = `Channel ID: ${streamKey}`;
+            if (currentReplayFile) {
+              currentReplayFile = null;
+              video.removeAttribute('src');
+              video.load();
+            }
             if (!isPlayingLive) {
               overlayTitleEl.textContent = 'Siaran sedang disiapkan...';
               overlayDescEl.textContent = 'Memuat aliran HLS...';
               startPlayer();
             }
+          } else if (current.latestRecording) {
+            // Siaran sudah selesai -> otomatis putar tayangan ulang (MP4) di link yang sama!
+            document.title = `${current.title} - Tayangan Ulang`;
+            setBadgeMode('replay');
+            streamIdEl.textContent = `Siaran selesai — memutar Tayangan Ulang (${current.latestRecording.filename})`;
+            playReplayVideo(current.latestRecording);
           } else {
             destroyPlayer();
+            currentReplayFile = null;
+            document.title = `${current.title} - Offline`;
+            setBadgeMode('off');
             overlayTitleEl.textContent = 'Siaran sedang Offline';
             overlayDescEl.textContent = 'Halaman ini akan otomatis memutar video saat broadcaster mulai Live.';
             overlayEl.classList.remove('hidden');
           }
         } else {
           destroyPlayer();
+          currentReplayFile = null;
           titleEl.textContent = 'Channel tidak ditemukan';
-          badgeTextEl.textContent = 'OFFLINE';
-          badgeEl.classList.add('off');
+          setBadgeMode('off');
           overlayTitleEl.textContent = 'Channel tidak terdaftar';
           overlayDescEl.textContent = 'Periksa kembali Stream Key atau buat channel baru di Live Studio.';
           overlayEl.classList.remove('hidden');
         }
-
-        channelListEl.innerHTML = list.map(ch => `
-          <a class="channel-card ${ch.streamKey === streamKey ? 'current' : ''}" href="${escapeHtml(ch.watchUrl)}">
-            <div class="ch-title">${escapeHtml(ch.title)}</div>
-            <div class="ch-sub">
-              <span>${escapeHtml(ch.streamKey)}</span>
-              <span class="${ch.active ? 'live-text' : ''}">${ch.active ? '● LIVE' : 'Offline'}</span>
-            </div>
-          </a>
-        `).join('');
       } catch (err) {
         console.error('Gagal memeriksa status siaran:', err);
       }
     }
 
+    // Auto-pulihkan jika internet kembali online atau video membeku sementara
+    window.addEventListener('online', () => {
+      if (hls) {
+        hls.startLoad();
+      } else {
+        checkStatus();
+      }
+    });
+
+    setInterval(() => {
+      if (!isPlayingLive || !hls || video.paused) {
+        stallCounter = 0;
+        return;
+      }
+      if (Math.abs(video.currentTime - lastPlayTime) < 0.05) {
+        stallCounter++;
+        if (stallCounter >= 3) {
+          stallCounter = 0;
+          if (typeof hls.liveSyncPosition === 'number' && isFinite(hls.liveSyncPosition)) {
+            video.currentTime = hls.liveSyncPosition;
+          }
+          hls.startLoad();
+          video.play().catch(() => {});
+        }
+      } else {
+        stallCounter = 0;
+        lastPlayTime = video.currentTime;
+      }
+    }, 2000);
+
+    // Tampilkan tautan Studio hanya jika operator sedang login
+    fetch('/api/auth/me')
+      .then(r => r.json())
+      .then(info => {
+        if (info && info.authenticated) {
+          document.getElementById('studioNavLink').style.display = 'inline';
+        }
+      })
+      .catch(() => {});
+
     checkStatus();
+    loadReplaysList();
     setInterval(checkStatus, 4000);
+    setInterval(loadReplaysList, 10000);
   </script>
 </body>
 </html>

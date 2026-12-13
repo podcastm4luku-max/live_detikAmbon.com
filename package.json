@@ -6,11 +6,15 @@
   "scripts": {
     "start": "node server.js",
     "tunnel": "node tunnel.js",
-    "online": "node tunnel.js --with-server"
+    "online": "node tunnel.js --with-server",
+    "db:migrate": "node database/seed.js --schema-only",
+    "db:seed": "node database/seed.js",
+    "db:seed:local": "node database/seed.js --from-local"
   },
   "dependencies": {
     "express": "^4.21.0",
     "ffmpeg-static": "^5.2.0",
+    "mysql2": "^3.26.6",
     "node-media-server": "2.6.3"
   }
 }

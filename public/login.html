@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login - Live Detik Ambon Studio</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, #0b1120 55%, #050810 100%);
+      color: #f8fafc;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 410px;
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 14px;
+      padding: 28px 26px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .dot-brand {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 12px #ef4444;
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 21px;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      margin: 0 0 22px;
+      color: #94a3b8;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b1120;
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus {
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+    }
+    .toggle-pass {
+      position: absolute;
+      right: 10px;
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .toggle-pass:hover { color: #f8fafc; }
+    .submit-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .submit-btn:hover { background: #1d4ed8; }
+    .submit-btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+    .error-box {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      font-size: 13px;
+      display: none;
+    }
+    .error-box.show { display: block; }
+    .footer-note {
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid #1e293b;
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <main class="login-card">
+    <div class="brand">
+      <span class="dot-brand"></span>
+      <h1>Live Detik Ambon</h1>
+    </div>
+    <p class="subtitle">Masuk ke akun Studio untuk mengelola Stream Key, Multistream, dan Rekaman Siaran.</p>
+
+    <form id="loginForm" onsubmit="submitLogin(event)">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" type="text" autocomplete="username" placeholder="Masukkan username" required autofocus />
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="input-wrap">
+          <input id="password" type="password" autocomplete="current-password" placeholder="Masukkan password" style="padding-right:64px;" required />
+          <button type="button" class="toggle-pass" onclick="togglePassword()">Lihat</button>
+        </div>
+      </div>
+
+      <button id="submitBtn" class="submit-btn" type="submit">Masuk ke Live Studio</button>
+      <div id="errorBox" class="error-box"></div>
+    </form>
+
+    <div class="footer-note">
+      Akses khusus operator siaran &bull; Penonton tetap dapat menonton lewat link siaran tanpa login.
+    </div>
+  </main>
+
+  <script>
+    function togglePassword() {
+      const inp = document.getElementById('password');
+      const btn = document.querySelector('.toggle-pass');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = 'Sembunyi';
+      } else {
+        inp.type = 'password';
+        btn.textContent = 'Lihat';
+      }
+    }
+
+    async function submitLogin(event) {
+      event.preventDefault();
+      const errEl = document.getElementById('errorBox');
+      const btn = document.getElementById('submitBtn');
+      errEl.classList.remove('show');
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa akun...';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || 'Login gagal. Periksa username & password.';
+          errEl.classList.add('show');
+          return;
+        }
+        window.location.href = '/';
+      } catch {
+        errEl.textContent = 'Gagal terhubung ke server.';
+        errEl.classList.add('show');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Masuk ke Live Studio';
+      }
+    }
+  </script>
+</body>
+</html>
