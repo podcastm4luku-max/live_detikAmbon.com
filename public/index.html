@@ -1773,7 +1773,7 @@
           const waReplayUrl = fullReplayUrl
             ? `https://wa.me/?text=${encodeURIComponent(`▶ ${rec.title}\nFile: ${rec.filename}\nTonton di sini: ${fullReplayUrl}`)}`
             : '#';
-          const thumbUrl = getRecThumbUrl(rec.filename);
+          const thumbUrl = rec.thumbUrl || getRecThumbUrl(rec.filename);
           const thumbHtml = rec.recording
             ? '<div class="rec-thumb is-rec">● REC</div>'
             : rec.processing
@@ -1832,6 +1832,7 @@
       document.getElementById('recModalWa').href = waUrl || '#';
       document.getElementById('recModalCopy').dataset.copy = watchUrl || '';
       video.src = playUrl;
+      video.load();
       modal.classList.remove('hidden');
       video.play().catch(() => {});
     }
@@ -1850,7 +1851,10 @@
       const res = await fetch(`/api/recordings/${encodeURIComponent(filename)}`, { method: 'DELETE' });
       if (res.ok) {
         showToast('Rekaman dihapus');
-        loadRecordings();
+        loadRecordings(true);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Gagal menghapus rekaman');
       }
     }
 

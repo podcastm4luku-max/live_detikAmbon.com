@@ -31,6 +31,30 @@ function isRemoteBridgeFresh() {
   return remoteBridgeState.lastHeartbeatAt > 0 && (Date.now() - remoteBridgeState.lastHeartbeatAt) < BRIDGE_TTL_MS;
 }
 
+function verifyBridgeSecret(req) {
+  if (!MEDIA_BRIDGE_SECRET) return false;
+  const provided = String(req.get('x-bridge-secret') || '');
+  const expectedBuf = Buffer.from(MEDIA_BRIDGE_SECRET, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+function signBridgeDownload(filename, exp) {
+  return crypto
+    .createHmac('sha256', MEDIA_BRIDGE_SECRET)
+    .update(`${filename}:${exp}`)
+    .digest('hex');
+}
+
+function verifyBridgeDownload(filename, exp, sig) {
+  if (!MEDIA_BRIDGE_SECRET || !exp || !sig) return false;
+  const expNum = Number(exp);
+  if (!Number.isFinite(expNum) || Date.now() > expNum) return false;
+  const expected = Buffer.from(signBridgeDownload(filename, expNum), 'utf8');
+  const provided = Buffer.from(String(sig), 'utf8');
+  return expected.length === provided.length && crypto.timingSafeEqual(expected, provided);
+}
+
 function getRemoteStreamStatus(key) {
   if (!isRemoteBridgeFresh()) return null;
   return remoteBridgeState.activeStreams.get(String(key || '').toLowerCase()) || null;
@@ -305,6 +329,7 @@ function generateVideoThumbnail(sourceFile, outJpgPath, seekSec = 2) {
 }
 
 function serveVideoThumbnail(req, res, rawName) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
   const base = path.basename(rawName || '').replace(/\.mp4$/i, '');
   const filename = `${base}.mp4`;
   if (!isSafeRecordingFilename(filename)) {
@@ -312,6 +337,10 @@ function serveVideoThumbnail(req, res, rawName) {
   }
   const mp4Path = path.join(RECORDINGS_DIR, filename);
   if (!fs.existsSync(mp4Path)) {
+    if (CPANEL_MODE && (MEDIA_PUBLIC_URL || (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl))) {
+      const mediaOrigin = getMediaOriginFromRequest(req);
+      return res.redirect(302, `${mediaOrigin}/thumb/v/${encodeURIComponent(base)}.jpg`);
+    }
     return res.sendFile(ensureDefaultThumbnail());
   }
   const jpgPath = path.join(THUMBNAILS_DIR, `${base}_og.jpg`);
@@ -327,8 +356,13 @@ function serveVideoThumbnail(req, res, rawName) {
 }
 
 function serveStreamThumbnail(req, res, rawKeyInput) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
   const rawKey = path.basename(rawKeyInput || '');
   const matchedKey = findRegisteredKey(rawKey) || rawKey;
+  if (CPANEL_MODE && (MEDIA_PUBLIC_URL || (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl))) {
+    const mediaOrigin = getMediaOriginFromRequest(req);
+    return res.redirect(302, `${mediaOrigin}/thumb/s/${encodeURIComponent(matchedKey)}.jpg`);
+  }
   const info = validStreams.get(matchedKey);
 
   res.setHeader('Content-Type', 'image/jpeg');
@@ -383,6 +417,7 @@ app.get('/api/thumbnails/stream/:key.jpg', (req, res) => serveStreamThumbnail(re
 // Halaman tonton dinamis dengan Open Graph optimal untuk preview gambar di WhatsApp, Facebook, & Telegram
 app.get('/watch.html', (req, res) => {
   const origin = getOriginFromRequest(req);
+  const mediaOrigin = getMediaOriginFromRequest(req);
   const fullUrl = `${origin}${req.originalUrl}`;
   const videoParam = req.query.video ? path.basename(String(req.query.video)) : '';
   const streamParam = req.query.stream ? String(req.query.stream).trim() : '';
@@ -390,40 +425,50 @@ app.get('/watch.html', (req, res) => {
   let pageTitle = 'Siaran Langsung - Live Detik Ambon';
   let ogTitle = 'Siaran Langsung — Live Detik Ambon';
   let ogDesc = 'Tonton siaran langsung secara real-time di Live Detik Ambon.';
-  let ogImage = `${origin}/thumb/s/${encodeURIComponent(streamParam || 'ch1-live-2026')}.jpg`;
+  let ogImage = `${mediaOrigin}/thumb/s/${encodeURIComponent(streamParam || 'ch1-live-2026')}.jpg`;
 
   if (videoParam && isSafeRecordingFilename(videoParam)) {
+    const remoteRec = isRemoteBridgeFresh()
+      ? remoteBridgeState.recordings.find((r) => r.filename === videoParam)
+      : null;
     const meta = recordingsMeta[videoParam] || {};
     const baseName = videoParam.replace(/\.mp4$/i, '');
     const parts = baseName.split('__');
-    const recTitle = meta.title || `Rekaman (${parts[1] || 'Siaran'})`;
+    const recTitle = (remoteRec && remoteRec.title) || meta.title || `Rekaman (${parts[1] || 'Siaran'})`;
     pageTitle = `${recTitle} - Live Detik Ambon`;
     ogTitle = `▶ ${recTitle} — Live Detik Ambon`;
     ogDesc = `Judul: ${recTitle} | File: ${videoParam} — Klik untuk langsung menonton video.`;
-    ogImage = `${origin}/thumb/v/${encodeURIComponent(baseName)}.jpg`;
+    ogImage = `${mediaOrigin}/thumb/v/${encodeURIComponent(baseName)}.jpg`;
   } else {
     const key = streamParam || 'ch1-live-2026';
     const matchedKey = findRegisteredKey(key) || key;
     const info = validStreams.get(matchedKey);
-    const latestRec = getLatestRecordingForStream(matchedKey);
-    const chTitle = info ? info.title : `Siaran (${matchedKey})`;
+    const remote = getRemoteStreamStatus(matchedKey);
+    const latestRec =
+      getLatestRecordingForStream(matchedKey) ||
+      (isRemoteBridgeFresh()
+        ? remoteBridgeState.recordings.find(
+            (r) => !r.recording && !r.processing && String(r.streamKey || '').toLowerCase() === matchedKey.toLowerCase()
+          )
+        : null);
+    const chTitle = (info && info.title) || (remote && remote.title) || `Siaran (${matchedKey})`;
 
-    if (info && info.active) {
+    if ((info && info.active) || remote) {
       pageTitle = `LIVE: ${chTitle} - Live Detik Ambon`;
       ogTitle = `🔴 LIVE: ${chTitle} — Live Detik Ambon`;
       ogDesc = `Sedang LIVE sekarang: ${chTitle} — Klik untuk langsung menonton siaran langsung!`;
-      ogImage = `${origin}/thumb/s/${encodeURIComponent(matchedKey)}.jpg?v=${Math.floor(Date.now() / 15000)}`;
+      ogImage = `${mediaOrigin}/thumb/s/${encodeURIComponent(matchedKey)}.jpg?v=${Math.floor(Date.now() / 15000)}`;
     } else if (latestRec) {
       const baseName = latestRec.filename.replace(/\.mp4$/i, '');
       pageTitle = `${chTitle} (Tayangan Ulang) - Live Detik Ambon`;
       ogTitle = `▶ ${chTitle} — Tayangan Ulang | Live Detik Ambon`;
       ogDesc = `Judul: ${chTitle} | File: ${latestRec.filename} — Klik untuk langsung menonton video.`;
-      ogImage = `${origin}/thumb/v/${encodeURIComponent(baseName)}.jpg`;
+      ogImage = `${mediaOrigin}/thumb/v/${encodeURIComponent(baseName)}.jpg`;
     } else {
       pageTitle = `${chTitle} - Live Detik Ambon`;
       ogTitle = `${chTitle} — Live Detik Ambon`;
       ogDesc = `Channel: ${chTitle} — Live Detik Ambon.`;
-      ogImage = `${origin}/thumb/s/${encodeURIComponent(matchedKey)}.jpg`;
+      ogImage = `${mediaOrigin}/thumb/s/${encodeURIComponent(matchedKey)}.jpg`;
     }
   }
 
@@ -1296,7 +1341,8 @@ function buildLocalRecordingsList(baseUrl = '') {
       if (stat.size <= 0) continue;
 
       const meta = recordingsMeta[file] || {};
-      const parts = file.replace(/\.mp4$/i, '').split('__');
+      const baseName = file.replace(/\.mp4$/i, '');
+      const parts = baseName.split('__');
       const fallbackKey = parts[1] || '-';
 
       list.push({
@@ -1308,8 +1354,9 @@ function buildLocalRecordingsList(baseUrl = '') {
         recording: false,
         processing: false,
         playUrl: `${prefix}/recordings/${encodeURIComponent(file)}`,
+        thumbUrl: `${prefix}/thumb/v/${encodeURIComponent(baseName)}.jpg`,
         watchUrl: buildWatchVideoUrl(file, meta.title || `Rekaman (${fallbackKey})`),
-        downloadUrl: `${prefix}/api/recordings/${encodeURIComponent(file)}/download`
+        downloadUrl: `/api/recordings/${encodeURIComponent(file)}/download`
       });
     }
   } catch (err) {
@@ -1335,10 +1382,8 @@ app.get('/api/recordings', (req, res) => {
   res.json(list);
 });
 
-// API gabungkan beberapa rekaman MP4 menjadi 1 file utuh (lossless -c copy)
-app.post('/api/recordings/merge', requireAdmin, (req, res) => {
-  const requestedFiles = Array.isArray(req.body.files) ? req.body.files : [];
-  const validFiles = requestedFiles
+function executeLocalMerge(requestedFiles, res) {
+  const validFiles = (Array.isArray(requestedFiles) ? requestedFiles : [])
     .map((f) => path.basename(String(f || '')))
     .filter((f) => isSafeRecordingFilename(f) && fs.existsSync(path.join(RECORDINGS_DIR, f)));
 
@@ -1346,7 +1391,6 @@ app.post('/api/recordings/merge', requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'Pilih minimal 2 file rekaman MP4 untuk digabungkan.' });
   }
 
-  // Urutkan kronologis dari paling lama ke paling baru agar alur video berurutan
   validFiles.sort((a, b) => {
     const ma = (recordingsMeta[a] && recordingsMeta[a].startedAt) || a;
     const mb = (recordingsMeta[b] && recordingsMeta[b].startedAt) || b;
@@ -1385,6 +1429,7 @@ app.post('/api/recordings/merge', requireAdmin, (req, res) => {
     remuxingFiles.delete(outFilename);
     if (code === 0 && fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
       console.log(`[GABUNG SELESAI] ${outFilename} (${validFiles.length} file)`);
+      pushBridgeSync();
       res.json({
         merged: true,
         filename: outFilename,
@@ -1399,39 +1444,142 @@ app.post('/api/recordings/merge', requireAdmin, (req, res) => {
       res.status(500).json({ error: 'Gagal menggabungkan file rekaman (pastikan resolusi/codec video sama).' });
     }
   });
+}
+
+// API gabungkan beberapa rekaman MP4 menjadi 1 file utuh (lossless -c copy)
+app.post('/api/recordings/merge', requireAdmin, async (req, res) => {
+  if (CPANEL_MODE && MEDIA_BRIDGE_SECRET && (MEDIA_PUBLIC_URL || (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl))) {
+    try {
+      const mediaOrigin = getMediaOriginFromRequest(req);
+      const upstream = await fetch(`${mediaOrigin}/api/bridge/recordings/merge`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Bridge-Secret': MEDIA_BRIDGE_SECRET
+        },
+        body: JSON.stringify({ files: req.body.files || [] })
+      });
+      const data = await upstream.json();
+      return res.status(upstream.status).json(data);
+    } catch (err) {
+      return res.status(502).json({ error: 'PC Studio lokal sedang offline — nyalakan server lokal untuk menggabungkan rekaman.' });
+    }
+  }
+  return executeLocalMerge(req.body.files, res);
 });
 
-// API download file rekaman MP4 langsung ke perangkat (hanya admin login)
-app.get('/api/recordings/:filename/download', requireAdmin, (req, res) => {
-  req.setTimeout(0);
-  res.setTimeout(0);
+// Bridge: gabungkan rekaman di PC Studio atas perintah cPanel
+app.post('/api/bridge/recordings/merge', (req, res) => {
+  if (!verifyBridgeSecret(req)) {
+    return res.status(403).json({ error: 'Bridge secret tidak valid.' });
+  }
+  return executeLocalMerge(req.body.files, res);
+});
+
+// API download file rekaman MP4 langsung ke perangkat (admin login atau signed bridge token)
+app.get('/api/recordings/:filename/download', (req, res) => {
   const filename = path.basename(req.params.filename || '');
   if (!isSafeRecordingFilename(filename)) {
     return res.status(400).json({ error: 'Nama file rekaman tidak valid.' });
   }
+
+  const isSigned = verifyBridgeDownload(filename, req.query.exp, req.query.sig);
+  const sess = getAuthenticatedSession(req);
+  if (!isSigned && !sess) {
+    return res.status(401).json({ error: 'Silakan login terlebih dahulu ke akun Live Detik Ambon.' });
+  }
+
+  req.setTimeout(0);
+  res.setTimeout(0);
   const fullPath = path.join(RECORDINGS_DIR, filename);
   if (!fs.existsSync(fullPath)) {
+    if (CPANEL_MODE && MEDIA_BRIDGE_SECRET && (MEDIA_PUBLIC_URL || (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl))) {
+      const mediaOrigin = getMediaOriginFromRequest(req);
+      const exp = Date.now() + 5 * 60 * 1000; // berlaku 5 menit
+      const sig = signBridgeDownload(filename, exp);
+      return res.redirect(
+        302,
+        `${mediaOrigin}/api/recordings/${encodeURIComponent(filename)}/download?exp=${exp}&sig=${sig}`
+      );
+    }
     return res.status(404).json({ error: 'File rekaman tidak ditemukan.' });
   }
   res.download(fullPath, filename);
 });
 
+function deleteLocalRecordingFile(filename) {
+  const fullPath = path.join(RECORDINGS_DIR, filename);
+  const existed = fs.existsSync(fullPath);
+  if (existed) {
+    fs.unlinkSync(fullPath);
+  }
+  // Hapus juga thumbnail cache jika ada
+  const baseName = filename.replace(/\.mp4$/i, '');
+  const thumbPath = path.join(THUMBNAILS_DIR, `${baseName}_og.jpg`);
+  try {
+    if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath);
+  } catch {}
+
+  if (recordingsMeta[filename]) {
+    delete recordingsMeta[filename];
+    saveRecordingsMeta(recordingsMeta);
+  }
+  return existed;
+}
+
+// Bridge: hapus file rekaman di PC Studio atas perintah cPanel
+app.delete('/api/bridge/recordings/:filename', (req, res) => {
+  if (!verifyBridgeSecret(req)) {
+    return res.status(403).json({ error: 'Bridge secret tidak valid.' });
+  }
+  const filename = path.basename(req.params.filename || '');
+  if (!isSafeRecordingFilename(filename)) {
+    return res.status(400).json({ error: 'Nama file rekaman tidak valid.' });
+  }
+  const existed = deleteLocalRecordingFile(filename);
+  pushBridgeSync();
+  if (!existed) {
+    return res.status(404).json({ error: 'File rekaman tidak ditemukan di PC Studio.' });
+  }
+  console.log(`[HAPUS REKAMAN] ${filename} (via cPanel Bridge)`);
+  res.json({ deleted: true, filename });
+});
+
 // API hapus file rekaman MP4
-app.delete('/api/recordings/:filename', requireAdmin, (req, res) => {
+app.delete('/api/recordings/:filename', requireAdmin, async (req, res) => {
   const filename = path.basename(req.params.filename || '');
   if (!isSafeRecordingFilename(filename)) {
     return res.status(400).json({ error: 'Nama file rekaman tidak valid.' });
   }
   const fullPath = path.join(RECORDINGS_DIR, filename);
-  if (!fs.existsSync(fullPath)) {
-    return res.status(404).json({ error: 'File rekaman tidak ditemukan.' });
+  if (fs.existsSync(fullPath)) {
+    deleteLocalRecordingFile(filename);
+    return res.json({ deleted: true, filename });
   }
-  fs.unlinkSync(fullPath);
-  if (recordingsMeta[filename]) {
-    delete recordingsMeta[filename];
-    saveRecordingsMeta(recordingsMeta);
+
+  if (CPANEL_MODE && MEDIA_BRIDGE_SECRET && (MEDIA_PUBLIC_URL || (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl))) {
+    try {
+      const mediaOrigin = getMediaOriginFromRequest(req);
+      const upstream = await fetch(`${mediaOrigin}/api/bridge/recordings/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+        headers: { 'X-Bridge-Secret': MEDIA_BRIDGE_SECRET }
+      });
+      if (upstream.ok || upstream.status === 404) {
+        remoteBridgeState.recordings = remoteBridgeState.recordings.filter((r) => r.filename !== filename);
+        if (recordingsMeta[filename]) {
+          delete recordingsMeta[filename];
+          saveRecordingsMeta(recordingsMeta);
+        }
+        return res.json({ deleted: true, filename });
+      }
+      const errData = await upstream.json().catch(() => ({}));
+      return res.status(upstream.status).json({ error: errData.error || 'Gagal menghapus rekaman di PC Studio.' });
+    } catch {
+      return res.status(502).json({ error: 'PC Studio lokal sedang offline — nyalakan server lokal untuk menghapus file rekaman.' });
+    }
   }
-  res.json({ deleted: true, filename });
+
+  return res.status(404).json({ error: 'File rekaman tidak ditemukan.' });
 });
 
 // =========================================================================

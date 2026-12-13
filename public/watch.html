@@ -526,7 +526,7 @@
       destroyPlayer();
       currentReplayFile = recording.filename;
       overlayEl.classList.add('hidden');
-      video.poster = getVideoThumbUrl(recording.filename);
+      video.poster = recording.thumbUrl || getVideoThumbUrl(recording.filename);
       video.src = recording.playUrl;
       video.load();
       playWithAudioFallback();
@@ -568,7 +568,7 @@
             replayListEl.innerHTML = topList.map(rec => `
               <a class="channel-card ${rec.filename === activeFile ? 'current' : ''}" href="${escapeHtml(rec.watchUrl)}">
                 <div class="replay-thumb">
-                  <img src="${escapeHtml(getVideoThumbUrl(rec.filename))}" alt="${escapeHtml(rec.title)}" onerror="retryThumb(this)" />
+                  <img src="${escapeHtml(rec.thumbUrl || getVideoThumbUrl(rec.filename))}" alt="${escapeHtml(rec.title)}" onerror="retryThumb(this)" />
                   <span class="play-icon">&#9654;</span>
                 </div>
                 <div class="ch-title">${escapeHtml(rec.title)}</div>
