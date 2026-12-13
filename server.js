@@ -15,6 +15,26 @@ const RTMP_PORT = Number(process.env.RTMP_PORT) || 1935;
 const HTTP_MEDIA_PORT = Number(process.env.HTTP_MEDIA_PORT) || 8000;
 const CPANEL_MODE = process.env.CPANEL_MODE === 'true';
 const ENABLE_MEDIA_SERVER = !CPANEL_MODE && process.env.ENABLE_MEDIA_SERVER !== 'false';
+const MEDIA_PUBLIC_URL = String(process.env.MEDIA_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+const BRIDGE_TARGET_URL = String(process.env.BRIDGE_TARGET_URL || '').trim().replace(/\/+$/, '');
+const MEDIA_BRIDGE_SECRET = String(process.env.MEDIA_BRIDGE_SECRET || '').trim();
+const BRIDGE_TTL_MS = 18000; // 18 detik tanpa heartbeat -> otomatis offline
+
+const remoteBridgeState = {
+  lastHeartbeatAt: 0,
+  mediaBaseUrl: '',
+  activeStreams: new Map(), // lowerKey -> { key, app, publishKey, title, startedAt }
+  recordings: []
+};
+
+function isRemoteBridgeFresh() {
+  return remoteBridgeState.lastHeartbeatAt > 0 && (Date.now() - remoteBridgeState.lastHeartbeatAt) < BRIDGE_TTL_MS;
+}
+
+function getRemoteStreamStatus(key) {
+  if (!isRemoteBridgeFresh()) return null;
+  return remoteBridgeState.activeStreams.get(String(key || '').toLowerCase()) || null;
+}
 
 const DATA_DIR = path.join(__dirname, 'data');
 const STREAMS_FILE = path.join(DATA_DIR, 'streams.json');
@@ -556,6 +576,9 @@ app.post('/api/auth/change-password', requireAdmin, (req, res) => {
 
 // Sajikan file rekaman MP4 dengan dukungan Range Request & tanpa batas timeout untuk file besar
 app.use('/recordings', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
   req.setTimeout(0);
   res.setTimeout(0);
   next();
@@ -565,6 +588,8 @@ app.use('/recordings', (req, res, next) => {
 // agar 100% kompatibel dengan HTTPS (Cloudflare Tunnel / Nginx VPS) tanpa Mixed Content
 app.use('/hls', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
   if (req.path.endsWith('.m3u8')) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
@@ -671,9 +696,22 @@ function getOriginFromRequest(req) {
   return `${proto}://${hostHeader}`;
 }
 
+function getMediaOriginFromRequest(req) {
+  if (isRemoteBridgeFresh() && remoteBridgeState.mediaBaseUrl) {
+    return remoteBridgeState.mediaBaseUrl;
+  }
+  if (MEDIA_PUBLIC_URL) {
+    return MEDIA_PUBLIC_URL;
+  }
+  return getOriginFromRequest(req);
+}
+
 function getRtmpHostFromRequest(req) {
   if (process.env.RTMP_PUBLIC_HOST) {
     return process.env.RTMP_PUBLIC_HOST.trim();
+  }
+  if (CPANEL_MODE && MEDIA_PUBLIC_URL) {
+    return '127.0.0.1';
   }
   const host = getHostFromRequest(req);
   // Cloudflare Quick Tunnel / ngrok hanya meneruskan HTTP/HTTPS,
@@ -749,13 +787,13 @@ app.post('/api/keys', requireAdmin, (req, res) => {
   });
   saveStreamsToDisk();
 
-  const origin = getOriginFromRequest(req);
+  const mediaOrigin = getMediaOriginFromRequest(req);
   const rtmpHost = getRtmpHostFromRequest(req);
   res.status(201).json({
     streamKey: key,
     title,
     rtmpUrl: `rtmp://${rtmpHost}:${RTMP_PORT}/live`,
-    hlsUrl: `${origin}/hls/live/${encodeURIComponent(key)}/index.m3u8`,
+    hlsUrl: `${mediaOrigin}/hls/live/${encodeURIComponent(key)}/index.m3u8`,
     watchUrl: buildWatchStreamUrl(key, title)
   });
 });
@@ -771,22 +809,103 @@ app.delete('/api/keys/:key', requireAdmin, (req, res) => {
   res.json({ deleted: true, streamKey: key });
 });
 
+// API Hybrid Media Bridge: menerima status LIVE & rekaman dari PC Studio lokal
+app.post('/api/bridge/sync', (req, res) => {
+  if (!MEDIA_BRIDGE_SECRET) {
+    return res.status(503).json({ error: 'MEDIA_BRIDGE_SECRET belum dikonfigurasi di server.' });
+  }
+  const provided = String(req.get('x-bridge-secret') || '');
+  const expectedBuf = Buffer.from(MEDIA_BRIDGE_SECRET, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return res.status(403).json({ error: 'Bridge secret tidak valid.' });
+  }
+
+  const incomingMediaBase = String(req.body.mediaBaseUrl || '').trim().replace(/\/+$/, '');
+  const incomingStreams = Array.isArray(req.body.activeStreams) ? req.body.activeStreams : [];
+  const incomingRecordings = Array.isArray(req.body.recordings) ? req.body.recordings : [];
+
+  remoteBridgeState.lastHeartbeatAt = Date.now();
+  if (/^https?:\/\//i.test(incomingMediaBase)) {
+    remoteBridgeState.mediaBaseUrl = incomingMediaBase;
+  } else if (MEDIA_PUBLIC_URL) {
+    remoteBridgeState.mediaBaseUrl = MEDIA_PUBLIC_URL;
+  }
+
+  const nextActive = new Map();
+  let streamsChanged = false;
+  for (const s of incomingStreams) {
+    const key = String(s && s.key ? s.key : '').trim();
+    if (!key) continue;
+    const appName = String(s.app || 'live').trim() || 'live';
+    const publishKey = String(s.publishKey || key).trim() || key;
+    const title = String(s.title || `Live Masuk (${key})`).trim();
+    const startedAt = s.startedAt || new Date().toISOString();
+    nextActive.set(key.toLowerCase(), { key, app: appName, publishKey, title, startedAt });
+
+    if (!findRegisteredKey(key) && !STRICT_STREAM_KEYS) {
+      validStreams.set(key, {
+        title,
+        active: false,
+        startedAt: null,
+        app: appName,
+        publishKey,
+        createdAt: new Date().toISOString()
+      });
+      streamsChanged = true;
+    }
+  }
+  remoteBridgeState.activeStreams = nextActive;
+  remoteBridgeState.recordings = incomingRecordings.slice(0, 100);
+  if (streamsChanged) saveStreamsToDisk();
+
+  const registeredStreams = [];
+  for (const [key, info] of validStreams.entries()) {
+    registeredStreams.push({
+      streamKey: key,
+      title: info.title,
+      createdAt: info.createdAt
+    });
+  }
+  res.json({ ok: true, registeredStreams });
+});
+
 // API daftar channel & status LIVE untuk halaman Studio & Penonton
 app.get('/api/streams', (req, res) => {
   const isAdmin = !!getAuthenticatedSession(req);
-  const origin = getOriginFromRequest(req);
+  const mediaOrigin = getMediaOriginFromRequest(req);
   const rtmpHost = getRtmpHostFromRequest(req);
   const list = [];
   for (const [key, info] of validStreams.entries()) {
-    const appName = info.app || 'live';
-    const mediaKey = info.publishKey || key;
-    const latestRecording = getLatestRecordingForStream(key);
+    const remote = getRemoteStreamStatus(key);
+    const appName = (remote && remote.app) || info.app || 'live';
+    const mediaKey = (remote && remote.publishKey) || info.publishKey || key;
+    const isActive = Boolean(info.active || remote);
+    const startedAt = (remote && remote.startedAt) || info.startedAt || null;
+    let latestRecording = getLatestRecordingForStream(key);
+    if (!latestRecording && isRemoteBridgeFresh() && remoteBridgeState.recordings.length > 0) {
+      const targetLower = String(key).toLowerCase();
+      const match = remoteBridgeState.recordings.find(
+        (r) => !r.recording && !r.processing && String(r.streamKey || '').toLowerCase() === targetLower
+      );
+      if (match) {
+        latestRecording = {
+          filename: match.filename,
+          title: match.title,
+          size: match.size,
+          createdAt: match.createdAt,
+          playUrl: match.playUrl,
+          watchUrl: buildWatchVideoUrl(match.filename, match.title),
+          downloadUrl: match.downloadUrl
+        };
+      }
+    }
     const item = {
       streamKey: key,
       title: info.title,
-      active: info.active,
-      startedAt: info.startedAt || null,
-      hlsUrl: `${origin}/hls/${appName}/${encodeURIComponent(mediaKey)}/index.m3u8`,
+      active: isActive,
+      startedAt,
+      hlsUrl: `${mediaOrigin}/hls/${appName}/${encodeURIComponent(mediaKey)}/index.m3u8`,
       watchUrl: buildWatchStreamUrl(key, info.title),
       latestRecording
     };
@@ -1126,8 +1245,8 @@ function getLatestRecordingForStream(streamKey) {
   }
 }
 
-// API daftar rekaman MP4 (yang sedang direkam + yang sudah siap unduh)
-app.get('/api/recordings', (req, res) => {
+function buildLocalRecordingsList(baseUrl = '') {
+  const prefix = String(baseUrl || '').replace(/\/+$/, '');
   const list = [];
 
   // Tambahkan yang sedang aktif merekam (hitung total ukuran semua bagian)
@@ -1188,9 +1307,9 @@ app.get('/api/recordings', (req, res) => {
         createdAt: meta.startedAt || stat.mtime.toISOString(),
         recording: false,
         processing: false,
-        playUrl: `/recordings/${encodeURIComponent(file)}`,
+        playUrl: `${prefix}/recordings/${encodeURIComponent(file)}`,
         watchUrl: buildWatchVideoUrl(file, meta.title || `Rekaman (${fallbackKey})`),
-        downloadUrl: `/api/recordings/${encodeURIComponent(file)}/download`
+        downloadUrl: `${prefix}/api/recordings/${encodeURIComponent(file)}/download`
       });
     }
   } catch (err) {
@@ -1204,6 +1323,15 @@ app.get('/api/recordings', (req, res) => {
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
 
+  return list;
+}
+
+// API daftar rekaman MP4 (yang sedang direkam + yang sudah siap unduh)
+app.get('/api/recordings', (req, res) => {
+  const list = buildLocalRecordingsList('');
+  if (list.length === 0 && CPANEL_MODE && isRemoteBridgeFresh() && remoteBridgeState.recordings.length > 0) {
+    return res.json(remoteBridgeState.recordings);
+  }
   res.json(list);
 });
 
@@ -1694,9 +1822,97 @@ app.get('/api/health', (req, res) => {
     mediaServer: ENABLE_MEDIA_SERVER,
     storage: db.isEnabled() ? 'mysql' : 'json',
     dbConfigured: db.isConfigured(),
-    streamsCount: validStreams.size
+    streamsCount: validStreams.size,
+    mediaPublicUrl: MEDIA_PUBLIC_URL || null,
+    bridgeConnected: isRemoteBridgeFresh(),
+    bridgeTarget: BRIDGE_TARGET_URL || null
   });
 });
+
+let bridgeSyncInFlight = false;
+let bridgeLastLogError = '';
+
+async function pushBridgeSync() {
+  if (!ENABLE_MEDIA_SERVER || !BRIDGE_TARGET_URL || !MEDIA_BRIDGE_SECRET) return;
+  if (bridgeSyncInFlight) return;
+  bridgeSyncInFlight = true;
+  try {
+    const activeStreams = [];
+    for (const [key, info] of validStreams.entries()) {
+      if (!info.active) continue;
+      activeStreams.push({
+        key,
+        app: info.app || 'live',
+        publishKey: info.publishKey || key,
+        title: info.title,
+        startedAt: info.startedAt || new Date().toISOString()
+      });
+    }
+    const recordings = MEDIA_PUBLIC_URL ? buildLocalRecordingsList(MEDIA_PUBLIC_URL) : [];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(`${BRIDGE_TARGET_URL}/api/bridge/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Secret': MEDIA_BRIDGE_SECRET
+      },
+      body: JSON.stringify({
+        mediaBaseUrl: MEDIA_PUBLIC_URL,
+        activeStreams,
+        recordings
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+
+    if (!resp.ok) {
+      const msg = `HTTP ${resp.status}`;
+      if (bridgeLastLogError !== msg) {
+        bridgeLastLogError = msg;
+        console.warn(`[BRIDGE] Gagal sinkron ke ${BRIDGE_TARGET_URL}: ${msg}`);
+      }
+      return;
+    }
+
+    const data = await resp.json();
+    if (bridgeLastLogError) {
+      bridgeLastLogError = '';
+      console.log(`[BRIDGE] Terhubung kembali ke ${BRIDGE_TARGET_URL}`);
+    }
+
+    // Sinkronkan Stream Key & Judul yang dibuat di cPanel ke PC Studio lokal
+    if (Array.isArray(data.registeredStreams)) {
+      let changed = false;
+      for (const remote of data.registeredStreams) {
+        const key = String(remote && remote.streamKey ? remote.streamKey : '').trim();
+        if (!key) continue;
+        const existing = validStreams.get(key);
+        if (!existing) {
+          validStreams.set(key, {
+            title: remote.title || `Channel ${key}`,
+            active: false,
+            startedAt: null,
+            createdAt: remote.createdAt || new Date().toISOString()
+          });
+          changed = true;
+        } else if (remote.title && existing.title !== remote.title && !existing.active) {
+          existing.title = remote.title;
+          changed = true;
+        }
+      }
+      if (changed) saveStreamsToDisk();
+    }
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (bridgeLastLogError !== msg) {
+      bridgeLastLogError = msg;
+      console.warn(`[BRIDGE] Menunggu koneksi ke ${BRIDGE_TARGET_URL}: ${msg}`);
+    }
+  } finally {
+    bridgeSyncInFlight = false;
+  }
+}
 
 let nms = null;
 if (ENABLE_MEDIA_SERVER) {
@@ -1744,6 +1960,7 @@ if (ENABLE_MEDIA_SERVER) {
     info.streamPath = StreamPath;
     info.startedAt = new Date().toISOString();
     console.log(`[ON AIR] ${info.title} (${appName}/${rawKey})`);
+    pushBridgeSync();
   });
 
   nms.on('postPublish', (id, StreamPath) => {
@@ -1770,6 +1987,7 @@ if (ENABLE_MEDIA_SERVER) {
       info.streamPath = null;
       info.startedAt = null;
       console.log(`[OFFLINE] ${matchedKey}`);
+      pushBridgeSync();
     }
   });
 }
@@ -1835,8 +2053,16 @@ async function startServer() {
       console.log(`RTMP Ingest   : rtmp://localhost:${RTMP_PORT}/live`);
       console.log(`HLS Server    : http://localhost:${HTTP_MEDIA_PORT}/live/<STREAM_KEY>/index.m3u8`);
       console.log(`FFmpeg Binary : ${ffmpegPath}`);
+      if (BRIDGE_TARGET_URL && MEDIA_BRIDGE_SECRET) {
+        console.log(`Hybrid Bridge : ${BRIDGE_TARGET_URL} (Media: ${MEDIA_PUBLIC_URL || 'auto'})`);
+        pushBridgeSync();
+        setInterval(pushBridgeSync, 4000);
+      }
     } else {
       console.log(`Media Server  : Nonaktif (CPANEL_MODE / Web-Only)`);
+      if (MEDIA_PUBLIC_URL) {
+        console.log(`Hybrid Media  : ${MEDIA_PUBLIC_URL}`);
+      }
     }
     console.log(`========================================================`);
   });
